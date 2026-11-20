@@ -547,6 +547,7 @@
 				DEVELOPMENT_TEAM = FVSYYG23GQ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Release.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Day Planner";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";

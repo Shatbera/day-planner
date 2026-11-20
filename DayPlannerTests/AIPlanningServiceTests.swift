@@ -3,6 +3,10 @@ import XCTest
 
 @MainActor
 final class AIPlanningServiceTests: XCTestCase {
+    func testAppBundleDeclaresPlannerEndpointConfiguration() {
+        XCTAssertNotNil(Bundle.main.object(forInfoDictionaryKey: "PlannerAPIURL") as? String)
+    }
+
     private func context() throws -> AIPlanningContext {
         try AIPlanningContext(day: .now, prompt: "Study Python", existing: [], now: .now)
     }
