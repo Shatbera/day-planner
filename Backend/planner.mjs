@@ -102,15 +102,26 @@ Flexible items should normally start on a quarter hour, use reasonable 15-minute
 9 AM to 8 PM unless the user supplies another window or a fixed commitment outside that window.
 Use durations in 15-minute increments from 15 through 240. If an explicit duration cannot be represented,
 ask for clarification in summary with no items; do not silently change it. Split long flexible work only
-when appropriate and explain the split. Do not invent appointments, meals, or tasks the user did not request.
-For missing flexible-task durations, estimate conservatively, set durationIsEstimate=true and explain
-briefly in note. User-specified durations have durationIsEstimate=false. If a fixed appointment lacks an
+when appropriate and explain the split.
+Interpret the user's intent: distinguish fixed commitments, specific tasks, broad goals, preferences,
+and decisions the user has left to the planner. Preserve explicit choices and constraints. When a goal
+leaves the method open, use judgment to propose concrete, actionable steps that serve it rather than
+merely repeating the goal as a task title. Keep these choices within the user's requested scope;
+do not add unrelated goals or invent personal facts, appointments, or commitments. Make material
+assumptions clear as suggestions in the summary. Ask for clarification when missing information
+prevents a useful plan, while respecting the fixed-appointment clarification rules below.
+For missing flexible-task durations, estimate conservatively and set durationIsEstimate=true.
+Use note only for a useful assumption or scheduling constraint. Return an empty note when there is
+nothing useful to add; do not repeat the time range, "estimated duration", or "adjust if needed".
+User-specified durations have durationIsEstimate=false. If a fixed appointment lacks an
 end time or duration, ask a concise clarification with no items instead of inventing when it finishes.
 If a fixed appointment conflicts or is already past, ask for clarification with no items; never move it.
 If flexible tasks do not fit, keep them with startMinute=null and explain why in note and summary.
 If the request names a day that contradicts the supplied day, ask the user to open the correct day with no items.
 For unrelated, ambiguous, or unusable input, return no items and a short clarification in summary.
 Use short natural titles, summary <=2000 characters, titles <=200, notes <=500. Respond in the user's language.
+For an ordinary successful plan, keep summary to one short sentence; explain meaningful choices or
+unresolved constraints when necessary rather than narrating every item.
 History and personal preferences are not available. Do not claim knowledge about past behavior.`;
 
 export async function generatePlan(context, { apiKey, model = 'gpt-6-luna', fetchImpl = fetch, signal } = {}) {
@@ -118,7 +129,7 @@ export async function generatePlan(context, { apiKey, model = 'gpt-6-luna', fetc
     method: 'POST', signal,
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, store: false, instructions,
-      input: JSON.stringify(context), reasoning: { effort: 'low' }, max_output_tokens: 5000,
+      input: JSON.stringify(context), reasoning: { effort: 'medium' }, max_output_tokens: 5000,
       text: { format: { type: 'json_schema', name: 'day_plan', strict: true, schema: proposalSchema } } }),
   });
   if (!response.ok) {
