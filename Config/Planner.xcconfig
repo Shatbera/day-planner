@@ -1,0 +1,4 @@
+// Public backend URL only. Secrets must never be put into Xcode configuration.
+PLANNER_API_URL =
+#include? "Planner.local.xcconfig"
+INFOPLIST_KEY_PlannerAPIURL = $(PLANNER_API_URL)

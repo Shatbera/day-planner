@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPlanningServer } from './server.mjs';
+import { generatePlan, validateContext, validateProposal } from './planner.mjs';
+
+const now = new Date('2026-11-14T09:00:00Z');
+const context = () => ({ day: '2026-11-15', currentDay: '2026-11-14', timeZone: 'Europe/Paris',
+  earliestStartMinute: 0, prompt: 'Study Python and class from 2 to 4 PM', existingItems: [] });
+const item = (startMinute = 600, title = 'Python') => ({ title, startMinute, durationMinutes: 60,
+  durationIsEstimate: true, note: 'Estimated one hour' });
+
+test('context checks Today/Tomorrow, time zone, input bounds, and remaining time', () => {
+  assert.equal(validateContext(context(), now).earliestStartMinute, 0);
+  const today = { ...context(), day: '2026-11-14' };
+  assert.equal(validateContext(today, new Date('2026-11-14T09:00:00.500Z')).earliestStartMinute, 615);
+  for (const invalid of [{ ...context(), day: '2026-11-13' }, { ...context(), day: '2026-11-16' },
+    { ...context(), prompt: '' }, { ...context(), prompt: 'x'.repeat(4001) },
+    { ...context(), timeZone: 'invalid' }, { ...context(), earliestStartMinute: -1 }]) {
+    assert.throws(() => validateContext(invalid, now), { status: 422 });
+  }
+});
+
+test('proposal permits touching boundaries, midnight finish, and unscheduled overflow', () => {
+  const ctx = { ...context(), existingItems: [item(600, 'Existing')] };
+  const value = { summary: 'One task stays unscheduled', items: [item(660), item(null, 'Overflow'),
+    { ...item(1425, 'Read'), durationMinutes: 15 }] };
+  assert.equal(validateProposal(value, ctx), value);
+});
+
+test('proposal rejects mutual/existing conflicts, including completed commitments', () => {
+  assert.throws(() => validateProposal({ summary: '', items: [item(600), item(630)] }, context()), { status: 502 });
+  const ctx = { ...context(), existingItems: [{ ...item(600), isCompleted: true }] };
+  assert.throws(() => validateProposal({ summary: '', items: [item(600)] }, ctx), { status: 502 });
+});
+
+test('malformed, late, and unrepresentable suggestions are rejected', () => {
+  for (const changed of [{ startMinute: -1 }, { startMinute: 1440 }, { startMinute: 1425 },
+    { durationMinutes: 25 }, { title: '' }, { durationIsEstimate: 'yes' }]) {
+    assert.throws(() => validateProposal({ summary: '', items: [{ ...item(), ...changed }] }, context()), { status: 502 });
+  }
+  assert.throws(() => validateProposal({ summary: '', items: [item()] }, { ...context(), earliestStartMinute: 700 }));
+  assert.throws(() => validateProposal({ summary: '', items: Array.from({ length: 25 }, () => item(null)) }, context()));
+  assert.deepEqual(validateProposal({ summary: 'When does class finish?', items: [] }, context()).items, []);
+});
+
+test('OpenAI uses only Responses, strict schema, and nonstored synthetic context', async () => {
+  let body;
+  const result = await generatePlan(context(), { apiKey: 'synthetic-test-key', fetchImpl: async (url, options) => {
+    assert.equal(url, 'https://api.openai.com/v1/responses');
+    body = JSON.parse(options.body);
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [
+      { type: 'output_text', text: JSON.stringify({ summary: 'Ready', items: [item()] }) },
+    ] }] });
+  } });
+  assert.equal(body.store, false);
+  assert.equal(body.text.format.strict, true);
+  assert.equal(body.text.format.type, 'json_schema');
+  assert.equal(result.items.length, 1);
+});
+
+test('provider refusals, incomplete results, failures and invalid JSON are handled', async () => {
+  const cases = [
+    [Response.json({ status: 'incomplete' }), 502],
+    [Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal' }] }] }), 422],
+    [Response.json({ status: 'completed', output: [] }), 502],
+    [Response.json({ error: 'sensitive diagnostic' }, { status: 401 }), 503],
+    [Response.json({ error: 'sensitive diagnostic' }, { status: 429 }), 429],
+  ];
+  for (const [response, status] of cases) {
+    await assert.rejects(generatePlan(context(), { apiKey: 'test', fetchImpl: async () => response }), error => {
+      assert.equal(error.status, status);
+      assert.ok(!error.message.includes('sensitive'));
+      return true;
+    });
+  }
+});
+
+test('HTTP route validates before calling OpenAI, blocks browser access, and caps request rate', async t => {
+  let calls = 0;
+  const server = createPlanningServer({ apiKey: 'test', now: () => now,
+    generate: async () => { calls++; return { summary: 'Ready', items: [item()] }; } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const send = (body, extra = {}) => fetch(`${url}/v1/plan`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(body) });
+  assert.equal((await fetch(`${url}/health`)).status, 200);
+  assert.equal((await send(context(), { Origin: 'https://untrusted.example' })).status, 403);
+  assert.equal((await send({ ...context(), prompt: '' })).status, 422);
+  assert.equal(calls, 0);
+  for (let i = 0; i < 6; i++) assert.equal((await send(context())).status, 200);
+  assert.equal((await send(context())).status, 429);
+  assert.equal(calls, 6);
+});
+
+test('oversized HTTP input is rejected without forwarding it', async t => {
+  const server = createPlanningServer({ apiKey: 'test', now: () => now, generate: async () => assert.fail('Must not call') });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/plan`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ padding: 'x'.repeat(65_000) }) });
+  assert.equal(response.status, 413);
+});
+
+test('hosted access rejects missing or incorrect credentials before generation', async t => {
+  const accessToken = 'synthetic_preview_access_token_for_tests';
+  let calls = 0;
+  const server = createPlanningServer({ apiKey: 'test', accessToken, now: () => now,
+    generate: async () => { calls++; return { summary: 'Ready', items: [item()] }; } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const send = authorization => fetch(`${url}/v1/plan`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
+    body: JSON.stringify(context()) });
+  assert.equal((await fetch(`${url}/health`)).status, 200);
+  for (const credential of [undefined, 'Bearer wrong', `Bearer ${'x'.repeat(accessToken.length)}`]) {
+    assert.equal((await send(credential)).status, 401);
+  }
+  assert.equal(calls, 0);
+  assert.equal((await send(`Bearer ${accessToken}`)).status, 200);
+  assert.equal(calls, 1);
+});

@@ -1,0 +1,12 @@
+.DS_Store
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Local API credentials
+.env
+.env.*
+!.env.example
+Config/Planner.local.xcconfig
+.private/
+

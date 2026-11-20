@@ -1,0 +1,676 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C00000000000000000000001 /* DayPlannerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* DayPlannerApp.swift */; };
+		C00000000000000000000002 /* PlannerItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* PlannerItem.swift */; };
+		C00000000000000000000003 /* ScheduleValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* ScheduleValidator.swift */; };
+		C00000000000000000000004 /* TimelineGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* TimelineGeometry.swift */; };
+		C00000000000000000000005 /* PlannerTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* PlannerTheme.swift */; };
+		C00000000000000000000006 /* PlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* PlannerView.swift */; };
+		C00000000000000000000007 /* ItemEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* ItemEditorSheet.swift */; };
+		C00000000000000000000008 /* AddItemButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* AddItemButton.swift */; };
+		C00000000000000000000009 /* NowCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* NowCard.swift */; };
+		C0000000000000000000000A /* UnscheduledSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000A /* UnscheduledSection.swift */; };
+		C0000000000000000000000B /* DayTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000B /* DayTimelineView.swift */; };
+		C0000000000000000000000C /* TimelineItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000C /* TimelineItemView.swift */; };
+		C0000000000000000000000D /* ScheduleValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000D /* ScheduleValidatorTests.swift */; };
+		C0000000000000000000000E /* TimelineGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000E /* TimelineGeometryTests.swift */; };
+		C0000000000000000000000F /* PlannerDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000F; };
+		C00000000000000000000010 /* PlannerItemDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010; };
+		C00000000000000000000011 /* PlannerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000011; };
+		C00000000000000000000012 /* PlannerPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012; };
+		C00000000000000000000013 /* DayPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013; };
+		C00000000000000000000014 /* CompletionButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014; };
+		C00000000000000000000015 /* PlannerStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015; };
+		C00000000000000000000016 /* PlannerDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000016; };
+		C00000000000000000000017 /* PlannerPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000017; };
+		C0000000000000000000001A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001A; };
+		C00000000000000000000019 /* PlannerFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000019; };
+		C0000000000000000000001B /* PlannerTimeFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001B; };
+		C0000000000000000000001C /* ItemCountBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001C; };
+		C0000000000000000000001D /* PlannerTimeFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001D; };
+		C0000000000000000000001E /* TimelineLongPressArea.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001E; };
+		C0000000000000000000001F /* PlannerItemDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000001F; };
+		C00000000000000000000023 /* TimelineBlockDragArea.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000023; };
+		C00000000000000000000024 /* TimelineBlockAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000024; };
+		C00000000000000000000025 /* AIPlanDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000025; };
+		C00000000000000000000026 /* AIPlanningService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000026; };
+		C00000000000000000000027 /* AIPlanSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000027; };
+		C00000000000000000000028 /* AIPlanningSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000028; };
+		C00000000000000000000029 /* AIPlanReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000029; };
+		C0000000000000000000002A /* AIPlanItemEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000002A; };
+		C0000000000000000000002B /* AIPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000002B; };
+		C0000000000000000000002C /* AIPlanningServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000002C; };
+		C0000000000000000000002D /* AIPlanningFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000002D; };
+		C0000000000000000000002E /* PlannerAccessStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000002E; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A00000000000000000000010 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D00000000000000000000001;
+			remoteInfo = DayPlanner;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		B00000000000000000000001 /* DayPlannerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayPlannerApp.swift; sourceTree = "<group>"; };
+		B00000000000000000000002 /* PlannerItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerItem.swift; sourceTree = "<group>"; };
+		B00000000000000000000003 /* ScheduleValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleValidator.swift; sourceTree = "<group>"; };
+		B00000000000000000000004 /* TimelineGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineGeometry.swift; sourceTree = "<group>"; };
+		B00000000000000000000005 /* PlannerTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerTheme.swift; sourceTree = "<group>"; };
+		B00000000000000000000006 /* PlannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerView.swift; sourceTree = "<group>"; };
+		B00000000000000000000007 /* ItemEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemEditorSheet.swift; sourceTree = "<group>"; };
+		B00000000000000000000008 /* AddItemButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddItemButton.swift; sourceTree = "<group>"; };
+		B00000000000000000000009 /* NowCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowCard.swift; sourceTree = "<group>"; };
+		B0000000000000000000000A /* UnscheduledSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnscheduledSection.swift; sourceTree = "<group>"; };
+		B0000000000000000000000B /* DayTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayTimelineView.swift; sourceTree = "<group>"; };
+		B0000000000000000000000C /* TimelineItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineItemView.swift; sourceTree = "<group>"; };
+		B0000000000000000000000D /* ScheduleValidatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleValidatorTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000000E /* TimelineGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineGeometryTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000000F /* PlannerDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerDay.swift; sourceTree = "<group>"; };
+		B00000000000000000000010 /* PlannerItemDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerItemDraft.swift; sourceTree = "<group>"; };
+		B00000000000000000000011 /* PlannerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerStore.swift; sourceTree = "<group>"; };
+		B00000000000000000000012 /* PlannerPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerPersistence.swift; sourceTree = "<group>"; };
+		B00000000000000000000013 /* DayPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayPlanView.swift; sourceTree = "<group>"; };
+		B00000000000000000000014 /* CompletionButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletionButton.swift; sourceTree = "<group>"; };
+		B00000000000000000000015 /* PlannerStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerStoreTests.swift; sourceTree = "<group>"; };
+		B00000000000000000000016 /* PlannerDayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerDayTests.swift; sourceTree = "<group>"; };
+		B00000000000000000000017 /* PlannerPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerPersistenceTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000001A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B00000000000000000000019 /* PlannerFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerFlowTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000001B /* PlannerTimeFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerTimeFormat.swift; sourceTree = "<group>"; };
+		B0000000000000000000001C /* ItemCountBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemCountBadge.swift; sourceTree = "<group>"; };
+		B0000000000000000000001D /* PlannerTimeFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerTimeFormatTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000001E /* TimelineLongPressArea.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineLongPressArea.swift; sourceTree = "<group>"; };
+		B0000000000000000000001F /* PlannerItemDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerItemDraftTests.swift; sourceTree = "<group>"; };
+		B00000000000000000000023 /* TimelineBlockDragArea.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineBlockDragArea.swift; sourceTree = "<group>"; };
+		B00000000000000000000024 /* TimelineBlockAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineBlockAppearanceTests.swift; sourceTree = "<group>"; };
+		B00000000000000000000022 /* DayPlannerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DayPlannerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000020 /* DayPlanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DayPlanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000021 /* DayPlannerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DayPlannerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000025 /* AIPlanDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanDraft.swift; sourceTree = "<group>"; };
+		B00000000000000000000026 /* AIPlanningService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanningService.swift; sourceTree = "<group>"; };
+		B00000000000000000000027 /* AIPlanSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanSession.swift; sourceTree = "<group>"; };
+		B00000000000000000000028 /* AIPlanningSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanningSheet.swift; sourceTree = "<group>"; };
+		B00000000000000000000029 /* AIPlanReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanReview.swift; sourceTree = "<group>"; };
+		B0000000000000000000002A /* AIPlanItemEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanItemEditor.swift; sourceTree = "<group>"; };
+		B0000000000000000000002B /* AIPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000002C /* AIPlanningServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanningServiceTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000002D /* AIPlanningFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanningFlowTests.swift; sourceTree = "<group>"; };
+		B0000000000000000000002E /* PlannerAccessStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerAccessStore.swift; sourceTree = "<group>"; };
+		B0000000000000000000002F /* Planner.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Planner.xcconfig; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		E00000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E00000000000000000000011 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A00000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000004 /* DayPlanner */,
+				A00000000000000000000005 /* DayPlannerTests */,
+				A0000000000000000000000D /* DayPlannerUITests */,
+				A00000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A00000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000020 /* DayPlanner.app */,
+				B00000000000000000000021 /* DayPlannerTests.xctest */,
+				B00000000000000000000022 /* DayPlannerUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000004 /* DayPlanner */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000001 /* DayPlannerApp.swift */,
+				B0000000000000000000001A /* Assets.xcassets */,
+				A00000000000000000000006 /* Models */,
+				A0000000000000000000000C /* Data */,
+				A00000000000000000000007 /* Services */,
+				A00000000000000000000008 /* Theme */,
+				A00000000000000000000009 /* Views */,
+			);
+			path = DayPlanner;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000005 /* DayPlannerTests */ = {
+			isa = PBXGroup;
+			children = (
+				B0000000000000000000002C /* AIPlanningServiceTests.swift */,
+				B0000000000000000000002B /* AIPlanTests.swift */,
+				B0000000000000000000000D /* ScheduleValidatorTests.swift */,
+				B0000000000000000000000E /* TimelineGeometryTests.swift */,
+				B00000000000000000000015 /* PlannerStoreTests.swift */,
+				B00000000000000000000016 /* PlannerDayTests.swift */,
+				B00000000000000000000017 /* PlannerPersistenceTests.swift */,
+				B0000000000000000000001D /* PlannerTimeFormatTests.swift */,
+				B0000000000000000000001F /* PlannerItemDraftTests.swift */,
+				B00000000000000000000024 /* TimelineBlockAppearanceTests.swift */,
+			);
+			path = DayPlannerTests;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000006 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000025 /* AIPlanDraft.swift */,
+				B00000000000000000000002 /* PlannerItem.swift */,
+				B0000000000000000000000F /* PlannerDay.swift */,
+				B00000000000000000000010 /* PlannerItemDraft.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000007 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				B0000000000000000000002E /* PlannerAccessStore.swift */,
+				B00000000000000000000027 /* AIPlanSession.swift */,
+				B00000000000000000000026 /* AIPlanningService.swift */,
+				B00000000000000000000003 /* ScheduleValidator.swift */,
+				B00000000000000000000004 /* TimelineGeometry.swift */,
+				B0000000000000000000001B /* PlannerTimeFormat.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000008 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000005 /* PlannerTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000009 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B0000000000000000000002A /* AIPlanItemEditor.swift */,
+				B00000000000000000000029 /* AIPlanReview.swift */,
+				B00000000000000000000028 /* AIPlanningSheet.swift */,
+				B00000000000000000000006 /* PlannerView.swift */,
+				B00000000000000000000013 /* DayPlanView.swift */,
+				B00000000000000000000007 /* ItemEditorSheet.swift */,
+				A0000000000000000000000A /* Components */,
+				A0000000000000000000000B /* Timeline */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		A0000000000000000000000A /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000008 /* AddItemButton.swift */,
+				B00000000000000000000009 /* NowCard.swift */,
+				B0000000000000000000000A /* UnscheduledSection.swift */,
+				B00000000000000000000014 /* CompletionButton.swift */,
+				B0000000000000000000001C /* ItemCountBadge.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		A0000000000000000000000B /* Timeline */ = {
+			isa = PBXGroup;
+			children = (
+				B0000000000000000000000B /* DayTimelineView.swift */,
+				B0000000000000000000000C /* TimelineItemView.swift */,
+				B0000000000000000000001E /* TimelineLongPressArea.swift */,
+				B00000000000000000000023 /* TimelineBlockDragArea.swift */,
+			);
+			path = Timeline;
+			sourceTree = "<group>";
+		};
+		A0000000000000000000000C /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000011 /* PlannerStore.swift */,
+				B00000000000000000000012 /* PlannerPersistence.swift */,
+			);
+			path = Data;
+			sourceTree = "<group>";
+		};
+		A0000000000000000000000D /* DayPlannerUITests */ = {
+			isa = PBXGroup;
+			children = (B00000000000000000000019 /* PlannerFlowTests.swift */, B0000000000000000000002D /* AIPlanningFlowTests.swift */);
+			path = DayPlannerUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D00000000000000000000001 /* DayPlanner */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = G00000000000000000000002 /* Build configuration list for PBXNativeTarget "DayPlanner" */;
+			buildPhases = (
+				E00000000000000000000002 /* Sources */,
+				E00000000000000000000001 /* Frameworks */,
+				E00000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DayPlanner;
+			productName = DayPlanner;
+			productReference = B00000000000000000000020 /* DayPlanner.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D00000000000000000000002 /* DayPlannerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = G00000000000000000000003 /* Build configuration list for PBXNativeTarget "DayPlannerTests" */;
+			buildPhases = (
+				E00000000000000000000012 /* Sources */,
+				E00000000000000000000011 /* Frameworks */,
+				E00000000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A00000000000000000000011 /* PBXTargetDependency */,
+			);
+			name = DayPlannerTests;
+			productName = DayPlannerTests;
+			productReference = B00000000000000000000021 /* DayPlannerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		D00000000000000000000003 /* DayPlannerUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = G00000000000000000000004;
+			buildPhases = (E00000000000000000000022 /* Sources */);
+			buildRules = ();
+			dependencies = (A00000000000000000000013 /* PBXTargetDependency */);
+			name = DayPlannerUITests;
+			productName = DayPlannerUITests;
+			productReference = B00000000000000000000022;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A00000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					D00000000000000000000001 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					D00000000000000000000002 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = D00000000000000000000001;
+					};
+					D00000000000000000000003 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = D00000000000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = G00000000000000000000001 /* Build configuration list for PBXProject "DayPlanner" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A00000000000000000000002;
+			productRefGroup = A00000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D00000000000000000000001 /* DayPlanner */,
+				D00000000000000000000002 /* DayPlannerTests */,
+				D00000000000000000000003 /* DayPlannerUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E00000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0000000000000000000001A /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E00000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E00000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0000000000000000000002E /* PlannerAccessStore.swift in Sources */,
+				C0000000000000000000002A /* AIPlanItemEditor.swift in Sources */,
+				C00000000000000000000029 /* AIPlanReview.swift in Sources */,
+				C00000000000000000000028 /* AIPlanningSheet.swift in Sources */,
+				C00000000000000000000027 /* AIPlanSession.swift in Sources */,
+				C00000000000000000000026 /* AIPlanningService.swift in Sources */,
+				C00000000000000000000025 /* AIPlanDraft.swift in Sources */,
+				C00000000000000000000001 /* DayPlannerApp.swift in Sources */,
+				C00000000000000000000002 /* PlannerItem.swift in Sources */,
+				C00000000000000000000003 /* ScheduleValidator.swift in Sources */,
+				C00000000000000000000004 /* TimelineGeometry.swift in Sources */,
+				C00000000000000000000005 /* PlannerTheme.swift in Sources */,
+				C00000000000000000000006 /* PlannerView.swift in Sources */,
+				C00000000000000000000007 /* ItemEditorSheet.swift in Sources */,
+				C00000000000000000000008 /* AddItemButton.swift in Sources */,
+				C00000000000000000000009 /* NowCard.swift in Sources */,
+				C0000000000000000000000A /* UnscheduledSection.swift in Sources */,
+				C0000000000000000000000B /* DayTimelineView.swift in Sources */,
+				C0000000000000000000000C /* TimelineItemView.swift in Sources */,
+				C0000000000000000000000F /* PlannerDay.swift in Sources */,
+				C00000000000000000000010 /* PlannerItemDraft.swift in Sources */,
+				C00000000000000000000011 /* PlannerStore.swift in Sources */,
+				C00000000000000000000012 /* PlannerPersistence.swift in Sources */,
+				C00000000000000000000013 /* DayPlanView.swift in Sources */,
+				C00000000000000000000014 /* CompletionButton.swift in Sources */,
+				C0000000000000000000001B /* PlannerTimeFormat.swift in Sources */,
+				C0000000000000000000001C /* ItemCountBadge.swift in Sources */,
+				C0000000000000000000001E /* TimelineLongPressArea.swift in Sources */,
+				C00000000000000000000023 /* TimelineBlockDragArea.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E00000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0000000000000000000002C /* AIPlanningServiceTests.swift in Sources */,
+				C0000000000000000000002B /* AIPlanTests.swift in Sources */,
+				C0000000000000000000000D /* ScheduleValidatorTests.swift in Sources */,
+				C0000000000000000000000E /* TimelineGeometryTests.swift in Sources */,
+				C00000000000000000000015 /* PlannerStoreTests.swift in Sources */,
+				C00000000000000000000016 /* PlannerDayTests.swift in Sources */,
+				C00000000000000000000017 /* PlannerPersistenceTests.swift in Sources */,
+				C0000000000000000000001D /* PlannerTimeFormatTests.swift in Sources */,
+				C0000000000000000000001F /* PlannerItemDraftTests.swift in Sources */,
+				C00000000000000000000024 /* TimelineBlockAppearanceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E00000000000000000000022 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0000000000000000000002D /* AIPlanningFlowTests.swift in Sources */,C00000000000000000000019 /* PlannerFlowTests.swift in Sources */);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A00000000000000000000011 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D00000000000000000000001 /* DayPlanner */;
+			targetProxy = A00000000000000000000010 /* PBXContainerItemProxy */;
+		};
+		A00000000000000000000012 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = D00000000000000000000001;
+			remoteInfo = DayPlanner;
+		};
+		A00000000000000000000013 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D00000000000000000000001;
+			targetProxy = A00000000000000000000012;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		F00000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F00000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		F00000000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B0000000000000000000002F /* Planner.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = FVSYYG23GQ;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Debug.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Day Planner";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shatbera.dayplanner;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		F00000000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = B0000000000000000000002F /* Planner.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = FVSYYG23GQ;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Day Planner";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shatbera.dayplanner;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		F00000000000000000000021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shatbera.dayplanner.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DayPlanner.app/DayPlanner";
+			};
+			name = Debug;
+		};
+		F00000000000000000000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shatbera.dayplanner.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DayPlanner.app/DayPlanner";
+			};
+			name = Release;
+		};
+		F00000000000000000000031 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = FVSYYG23GQ;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shatbera.dayplanner.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = DayPlanner;
+			};
+			name = Debug;
+		};
+		F00000000000000000000032 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = FVSYYG23GQ;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shatbera.dayplanner.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = DayPlanner;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		G00000000000000000000001 /* Build configuration list for PBXProject "DayPlanner" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00000000000000000000001 /* Debug */,
+				F00000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		G00000000000000000000002 /* Build configuration list for PBXNativeTarget "DayPlanner" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00000000000000000000011 /* Debug */,
+				F00000000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		G00000000000000000000003 /* Build configuration list for PBXNativeTarget "DayPlannerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00000000000000000000021 /* Debug */,
+				F00000000000000000000022 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		G00000000000000000000004 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (F00000000000000000000031, F00000000000000000000032);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A00000000000000000000001 /* Project object */;
+}
