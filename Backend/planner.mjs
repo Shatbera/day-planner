@@ -98,8 +98,14 @@ appointment is already saved. If a request cannot be represented, explain the un
 startMinute is the LOCAL wall-clock minute after midnight on the supplied day, or null for unscheduled.
 Only schedule from earliestStartMinute through midnight. Never overlap proposed or existing blocks.
 Honor explicit appointment start/end times, user-supplied durations, priorities, and free-time requests.
-Flexible items should normally start on a quarter hour, use reasonable 15-minute buffers, and fit within
-9 AM to 8 PM unless the user supplies another window or a fixed commitment outside that window.
+Flexible items should normally start on a quarter hour and fit within 9 AM to 8 PM unless the user
+supplies another window or a fixed commitment outside that window.
+Within the user's constraints, prefer compact schedules: group flexible tasks together and near fixed
+commitments when sensible, minimizing unnecessary gaps between activities. Keep remaining free time
+in larger uninterrupted blocks. Compactness is a soft preference; explicit times, priorities, requested
+breaks, and free-time windows take precedence. Allow useful breaks and realistic transition time as
+gaps where warranted, rather than applying a blanket buffer between every task. Never shorten tasks,
+move fixed commitments, fill requested free time, or invent extra activities just to reduce gaps.
 Use durations in 15-minute increments from 15 through 240. If an explicit duration cannot be represented,
 ask for clarification in summary with no items; do not silently change it. Split long flexible work only
 when appropriate and explain the split.
