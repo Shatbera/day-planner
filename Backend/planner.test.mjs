@@ -33,6 +33,33 @@ test('proposal rejects mutual/existing conflicts, including completed commitment
   assert.throws(() => validateProposal({ summary: '', items: [item(600)] }, ctx), { status: 502 });
 });
 
+test('revisions validate the final schedule and protect started or completed items', () => {
+  const id = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+  const saved = (n, startMinute, isCompleted = false) => ({ ...item(startMinute), id: id(n), isCompleted });
+  const ctx = validateContext({
+    ...context(), day: '2026-11-14', allowsRevisions: true,
+    existingItems: [saved(1, 660), saved(2, 720), saved(3, 570), saved(4, 780, true), saved(5, null)],
+  }, now);
+  assert.deepEqual(ctx.existingItems.map(block => block.canEdit), [true, true, false, false, true]);
+
+  const update = { id: id(1), startMinute: 720, durationMinutes: 45 };
+  const revision = { summary: '', items: [item(660)], updates: [update], removals: [id(2)] };
+  assert.equal(validateProposal(revision, ctx), revision);
+  const removalOnly = { summary: '', items: [], updates: [], removals: [id(5)] };
+  assert.doesNotThrow(() => validateProposal(removalOnly, ctx));
+  for (const protectedID of [id(3), id(4), id(99)]) {
+    assert.throws(() => validateProposal({ ...removalOnly, removals: [protectedID] }, ctx), { status: 502 });
+  }
+  for (const invalid of [
+    { ...revision, removals: [] },
+    { ...revision, removals: [id(2), id(1)] },
+    { ...revision, updates: [{ ...update, startMinute: 585 }] },
+    { ...revision, updates: [{ ...update, startMinute: 660, durationMinutes: 60 }] },
+  ]) {
+    assert.throws(() => validateProposal(invalid, ctx), { status: 502 });
+  }
+});
+
 test('malformed, late, and unrepresentable suggestions are rejected', () => {
   for (const changed of [{ startMinute: -1 }, { startMinute: 1440 }, { startMinute: 1425 },
     { durationMinutes: 25 }, { title: '' }, { durationIsEstimate: 'yes' }]) {
@@ -55,7 +82,23 @@ test('OpenAI uses only Responses, strict schema, and nonstored synthetic context
   assert.equal(body.store, false);
   assert.equal(body.text.format.strict, true);
   assert.equal(body.text.format.type, 'json_schema');
+  assert.deepEqual(body.text.format.schema.required, ['summary', 'items']);
   assert.equal(result.items.length, 1);
+});
+
+test('revision-aware clients get a schema that supports edits and removal-only drafts', async () => {
+  const id = 'aaaaaaaa-0000-0000-0000-000000000000';
+  const ctx = validateContext({ ...context(), allowsRevisions: true,
+    existingItems: [{ ...item(660), id, isCompleted: false }] }, now);
+  const draft = { summary: '', items: [], updates: [], removals: [id.toUpperCase()] };
+  const result = await generatePlan(ctx, { apiKey: 'test', fetchImpl: async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body.text.format.schema.required, ['summary', 'items', 'updates', 'removals']);
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [
+      { type: 'output_text', text: JSON.stringify(draft) },
+    ] }] });
+  } });
+  assert.deepEqual(result, draft);
 });
 
 test('provider refusals, incomplete results, failures and invalid JSON are handled', async () => {
