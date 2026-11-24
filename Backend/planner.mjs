@@ -5,7 +5,7 @@ export class PlanningError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-const durations = Array.from({ length: 16 }, (_, i) => (i + 1) * 15);
+export const durations = Array.from({ length: 16 }, (_, i) => (i + 1) * 15);
 export const proposalSchema = {
   type: 'object', additionalProperties: false, required: ['summary', 'items'],
   properties: {
@@ -24,7 +24,7 @@ export const proposalSchema = {
   },
 };
 
-const revisionSchema = {
+export const revisionSchema = {
   ...proposalSchema,
   required: [...proposalSchema.required, 'updates', 'removals'],
   properties: {
@@ -68,12 +68,12 @@ function localClock(date, timeZone) {
     minute: Number(parts.hour) * 60 + Number(parts.minute), second: Number(parts.second) };
 }
 
-function text(value, maximum, allowEmpty = false) {
+export function text(value, maximum, allowEmpty = false) {
   return typeof value === 'string' && value.length <= maximum && (allowEmpty || value.trim().length > 0);
 }
 
-function minute(value) { return value === null || (Number.isInteger(value) && value >= 0 && value < 1440); }
-function isItemID(value) {
+export function minute(value) { return value === null || (Number.isInteger(value) && value >= 0 && value < 1440); }
+export function isItemID(value) {
   return typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value);
 }
 
@@ -181,10 +181,13 @@ function validateRevisions(value, context, startedMoves) {
   }
   const replacements = value.updates.map(update => {
     const original = takeOriginal(update?.id, true);
+    const title = update.title ?? original.title;
     if (!minute(update.startMinute) || !durations.includes(update.durationMinutes) ||
+        (update.title != null && !text(update.title, 200)) ||
         (!original.canEdit && (update.startMinute === null || update.startMinute < context.earliestStartMinute ||
           update.startMinute <= original.startMinute)) ||
-        (update.startMinute === original.startMinute && update.durationMinutes === original.durationMinutes) ||
+        (update.startMinute === original.startMinute && update.durationMinutes === original.durationMinutes &&
+          title === original.title) ||
         (update.startMinute !== null && update.startMinute !== original.startMinute &&
           update.startMinute < context.earliestStartMinute)) {
       throw invalidRevision();
@@ -324,8 +327,8 @@ export async function generatePlan(context, { apiKey, model = 'gpt-6-luna', fetc
   return clarification(question ?? 'I couldn’t produce a draft that fits those requirements. Which timing or duration can be flexible?');
 }
 
-async function requestStructured(input, { apiKey, model, fetchImpl, signal, instructions, schema,
-                                          name, effort, maxOutputTokens }) {
+export async function requestStructured(input, { apiKey, model, fetchImpl, signal, instructions, schema,
+                                                 name, effort, maxOutputTokens }) {
   const response = await fetchImpl('https://api.openai.com/v1/responses', {
     method: 'POST', signal,
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

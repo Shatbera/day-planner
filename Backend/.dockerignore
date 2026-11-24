@@ -1,5 +1,6 @@
 *
 !Dockerfile
 !planner.mjs
+!planning-adjustment.mjs
 !planning-intent.mjs
 !server.mjs

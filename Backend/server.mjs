@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { PlanningError, generatePlan, validateContext } from './planner.mjs';
+import { generateAdjustment } from './planning-adjustment.mjs';
 
-export function createPlanningServer({ apiKey, model, accessToken, generate = generatePlan, now = () => new Date() }) {
+export function createPlanningServer({ apiKey, model, accessToken,
+                                       generate = generatePlan, adjust = generateAdjustment, now = () => new Date() }) {
   let active = 0;
   let recent = [];
   let daily = [];
@@ -51,7 +53,8 @@ export function createPlanningServer({ apiKey, model, accessToken, generate = ge
       catch { throw new PlanningError(422, 'Send a valid planning request.'); }
       const context = validateContext(body, now());
       recent.push(timestamp); daily.push(timestamp); active++; counted = true;
-      const proposal = await generate(context, { apiKey, model, signal: controller.signal });
+      const plan = context.adjustment === undefined ? generate : adjust;
+      const proposal = await plan(context, { apiKey, model, signal: controller.signal });
       if (!controller.signal.aborted) send(200, proposal);
       else if (!response.destroyed) send(504, { error: 'Planning timed out. Please try again.' });
     } catch (error) {
