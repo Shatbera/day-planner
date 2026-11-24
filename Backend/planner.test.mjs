@@ -8,6 +8,24 @@ const context = () => ({ day: '2026-11-15', currentDay: '2026-11-14', timeZone: 
   earliestStartMinute: 0, prompt: 'Study Python and class from 2 to 4 PM', existingItems: [] });
 const item = (startMinute = 600, title = 'Python') => ({ title, startMinute, durationMinutes: 60,
   durationIsEstimate: true, note: 'Estimated one hour' });
+const timed = fields => ({ earliestStart: null, latestStart: null, finishBy: null,
+  totalMinutes: null, after: [], ...fields });
+const requirements = fields => ({ question: null, replan: false, tasks: [], changes: [],
+  keep: [], free: [], ...fields });
+const proposal = fields => ({ summary: 'Ready', items: [], updates: [], removals: [], ...fields });
+
+function mockResponses(...outputs) {
+  const requests = [];
+  const fetchImpl = async (_, options) => {
+    const output = outputs[requests.length];
+    assert.ok(output, 'Unexpected extra generation call');
+    requests.push(JSON.parse(options.body));
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [
+      { type: 'output_text', text: JSON.stringify(output) },
+    ] }] });
+  };
+  return { requests, fetchImpl };
+}
 
 test('context checks Today/Tomorrow, time zone, input bounds, and remaining time', () => {
   assert.equal(validateContext(context(), now).earliestStartMinute, 0);
@@ -18,6 +36,14 @@ test('context checks Today/Tomorrow, time zone, input bounds, and remaining time
     { ...context(), timeZone: 'invalid' }, { ...context(), earliestStartMinute: -1 }]) {
     assert.throws(() => validateContext(invalid, now), { status: 422 });
   }
+});
+
+test('older requests can omit the start of an unscheduled item', () => {
+  const ctx = validateContext({ ...context(), allowsRevisions: true, existingItems: [
+    { id: 'aaaaaaaa-0000-0000-0000-000000000000', title: 'Later', durationMinutes: 30, isCompleted: false },
+  ] }, now);
+  assert.equal(ctx.existingItems[0].startMinute, null);
+  assert.equal(ctx.existingItems[0].canEdit, true);
 });
 
 test('proposal permits touching boundaries, midnight finish, and unscheduled overflow', () => {
@@ -99,6 +125,74 @@ test('revision-aware clients get a schema that supports edits and removal-only d
     ] }] });
   } });
   assert.deepEqual(result, draft);
+});
+
+test('checked planning repairs an omitted task before returning a proposal', async () => {
+  const ctx = validateContext({ ...context(), allowsRevisions: true, checksIntent: true,
+    prompt: 'Travel for 30 minutes, then study for an hour.' }, now);
+  const task = (key, title, totalMinutes, after = []) =>
+    timed({ key, title, totalMinutes, after, canSplit: false, unscheduled: false, repeatExisting: false });
+  const travel = { ...item(570, 'Travel'), durationMinutes: 30, taskKey: 'task-1' };
+  const study = { ...item(600, 'Study'), taskKey: 'task-2' };
+  const { fetchImpl, requests } = mockResponses(
+    requirements({ tasks: [task('task-1', 'Travel', 30), task('task-2', 'Study', 60, ['task-1'])] }),
+    proposal({ items: [study] }),
+    proposal({ items: [travel, study] }),
+  );
+  const result = await generatePlan(ctx, { apiKey: 'test', fetchImpl });
+  assert.deepEqual(requests.map(request => request.text.format.name),
+    ['day_plan_intent', 'checked_day_plan', 'checked_day_plan']);
+  assert.match(JSON.parse(requests[2].input).repairFeedback, /every requested task/);
+  assert.deepEqual(result.items.map(block => block.title), ['Travel', 'Study']);
+  assert.ok(result.items.every(block => !('taskKey' in block)));
+});
+
+test('a missed or started block can be moved by ID when the user identifies it', async () => {
+  const id = 'aaaaaaaa-0000-0000-0000-000000000000';
+  const completedID = 'bbbbbbbb-0000-0000-0000-000000000000';
+  const prompt = 'I missed Study. Move it to 11.';
+  const ctx = validateContext({ ...context(), day: '2026-11-14', prompt, allowsRevisions: true, checksIntent: true,
+    existingItems: [
+      { ...item(585, 'Study'), id, isCompleted: false },
+      { ...item(500, 'Read'), id: completedID, isCompleted: true },
+    ],
+  }, now);
+  const change = timed({ id, action: 'move', carryForward: true, requestExcerpt: prompt,
+    earliestStart: 660, latestStart: 660 });
+  const moved = proposal({ updates: [{ id, startMinute: 660, durationMinutes: 60 }] });
+  const requests = mockResponses(requirements({ changes: [change] }),
+    proposal({ items: [{ ...item(660, 'Study'), taskKey: null }] }), moved);
+  assert.throws(() => validateProposal(moved, ctx), { status: 502 });
+  const result = await generatePlan(ctx, { apiKey: 'test', fetchImpl: requests.fetchImpl });
+  assert.deepEqual(result, { ...moved, carryForwardItemIDs: [id] });
+  assert.match(JSON.parse(requests.requests[2].input).repairFeedback, /duplicate/);
+
+  const protectedRequest = mockResponses(requirements({ changes: [{ ...change, id: completedID }] }));
+  const protectedResult = await generatePlan(ctx, { apiKey: 'test', fetchImpl: protectedRequest.fetchImpl });
+  assert.deepEqual(protectedResult.updates, []);
+  assert.ok(protectedResult.summary);
+});
+
+test('clarification can identify a missed block without replacing the original request', async () => {
+  const id = 'aaaaaaaa-0000-0000-0000-000000000000';
+  const question = 'Which block did you miss?';
+  const ctx = validateContext({ ...context(), day: '2026-11-14', prompt: 'Replan my missed tasks.',
+    allowsRevisions: true, checksIntent: true, existingItems: [
+      { ...item(510, 'Study'), id, isCompleted: false },
+    ],
+  }, now);
+  const clarification = mockResponses(requirements({ question }));
+  assert.deepEqual(await generatePlan(ctx, { apiKey: 'test', fetchImpl: clarification.fetchImpl }),
+    proposal({ summary: question }));
+
+  const answer = 'I missed Study. Move it to noon.';
+  const change = timed({ id, action: 'move', carryForward: true, requestExcerpt: answer,
+    earliestStart: 720, latestStart: 720 });
+  const draft = proposal({ updates: [{ id, startMinute: 720, durationMinutes: 60 }] });
+  const replies = mockResponses(requirements({ changes: [change] }), draft);
+  const followup = validateContext({ ...ctx, clarifications: [{ question, answer }] }, now);
+  assert.deepEqual(await generatePlan(followup, { apiKey: 'test', fetchImpl: replies.fetchImpl }),
+    { ...draft, carryForwardItemIDs: [id] });
 });
 
 test('provider refusals, incomplete results, failures and invalid JSON are handled', async () => {

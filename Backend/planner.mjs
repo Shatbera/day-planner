@@ -1,3 +1,5 @@
+import { checkIntent, compileIntent, intentInstructions, intentSchema } from './planning-intent.mjs';
+
 // No dependencies: Node's built-in fetch talks to OpenAI from the server only.
 export class PlanningError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -39,6 +41,24 @@ const revisionSchema = {
   },
 };
 
+const checkedPlanSchema = {
+  ...revisionSchema,
+  properties: {
+    ...revisionSchema.properties,
+    items: {
+      ...proposalSchema.properties.items,
+      items: {
+        ...proposalSchema.properties.items.items,
+        required: [...proposalSchema.properties.items.items.required, 'taskKey'],
+        properties: {
+          ...proposalSchema.properties.items.items.properties,
+          taskKey: { type: ['string', 'null'] },
+        },
+      },
+    },
+  },
+};
+
 function localClock(date, timeZone) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -62,12 +82,21 @@ function overlaps(a, b) {
     a.startMinute < b.startMinute + b.durationMinutes && b.startMinute < a.startMinute + a.durationMinutes;
 }
 
+function validClarifications(clarifications, prompt) {
+  if (clarifications === undefined) return true;
+  return Array.isArray(clarifications) && clarifications.length <= 24 &&
+    clarifications.every(entry => entry && text(entry.question, 2000) && text(entry.answer, 4000)) &&
+    clarifications.reduce((size, entry) => size + entry.answer.length, prompt.length) <= 4000;
+}
+
 export function validateContext(value, now = new Date()) {
   if (!value || !text(value.prompt, 4000) || !text(value.timeZone, 100) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(value.day) || !Array.isArray(value.existingItems) ||
       value.existingItems.length > 250 || !Number.isInteger(value.earliestStartMinute) ||
       value.earliestStartMinute < 0 || value.earliestStartMinute > 1440 ||
-      (value.allowsRevisions !== undefined && typeof value.allowsRevisions !== 'boolean')) {
+      (value.allowsRevisions !== undefined && typeof value.allowsRevisions !== 'boolean') ||
+      (value.checksIntent !== undefined && typeof value.checksIntent !== 'boolean') ||
+      (value.checksIntent && !value.allowsRevisions) || !validClarifications(value.clarifications, value.prompt)) {
     throw new PlanningError(422, 'Describe your tasks and fixed times, then try again.');
   }
   let clock;
@@ -81,29 +110,30 @@ export function validateContext(value, now = new Date()) {
   const ids = new Set();
   const currentMinute = clock.minute + (clock.second + now.getMilliseconds() / 1000) / 60;
   const existingItems = value.existingItems.map(item => {
-    if (!item || !text(item.title, 200) || !minute(item.startMinute) ||
+    const startMinute = item?.startMinute ?? null; // Earlier iPhone builds omit the key for unscheduled items.
+    if (!item || !text(item.title, 200) || !minute(startMinute) ||
         !durations.includes(item.durationMinutes) || typeof item.isCompleted !== 'boolean') {
       throw new PlanningError(422, 'The existing plan could not be read.');
     }
-    if (!value.allowsRevisions) return item;
+    if (!value.allowsRevisions) return { ...item, startMinute };
     if (!isItemID(item.id) || ids.has(item.id.toLowerCase())) {
       throw new PlanningError(422, 'The existing plan could not be read.');
     }
     ids.add(item.id.toLowerCase());
-    const canEdit = !item.isCompleted && (item.startMinute === null ||
-      value.day !== clock.day || item.startMinute > currentMinute);
-    return { ...item, canEdit };
+    const canEdit = !item.isCompleted && (startMinute === null ||
+      value.day !== clock.day || startMinute > currentMinute);
+    return { ...item, startMinute, canEdit };
   });
   const earliest = value.day === clock.day ? Math.min(1440, Math.ceil(currentMinute / 15) * 15) : 0;
   return { ...value, existingItems, earliestStartMinute: Math.max(value.earliestStartMinute, earliest) };
 }
 
-export function validateProposal(value, context) {
+export function validateProposal(value, context, startedMoves = new Set()) {
   if (!value || !text(value.summary, 2000, true) || !Array.isArray(value.items) || value.items.length > 24) {
     throw new PlanningError(502, 'The proposal could not be used. Please try again.');
   }
   const { replacements, touched } = context.allowsRevisions
-    ? validateRevisions(value, context) : { replacements: [], touched: new Set() };
+    ? validateRevisions(value, context, startedMoves) : { replacements: [], touched: new Set() };
   const occupied = context.allowsRevisions
     ? context.existingItems.filter(item => !touched.has(item.id.toLowerCase()))
     : [...context.existingItems];
@@ -132,26 +162,28 @@ function invalidRevision() {
   return new PlanningError(502, 'The proposed changes could not be used. Please try again.');
 }
 
-function validateRevisions(value, context) {
+function validateRevisions(value, context, startedMoves) {
   if (!Array.isArray(value.updates) || !Array.isArray(value.removals) ||
       value.items.length + value.updates.length + value.removals.length > 24) {
     throw invalidRevision();
   }
-  const editableItems = new Map(context.existingItems
-    .filter(item => item.canEdit)
-    .map(item => [item.id.toLowerCase(), item]));
+  const existingItems = new Map(context.existingItems.map(item => [item.id.toLowerCase(), item]));
   const touched = new Set();
-  function takeOriginal(id) {
+  function takeOriginal(id, forUpdate = false) {
     if (!isItemID(id)) throw invalidRevision();
     const key = id.toLowerCase();
-    const original = editableItems.get(key);
-    if (!original || touched.has(key)) throw invalidRevision();
+    const original = existingItems.get(key);
+    const carryForward = forUpdate && startedMoves.has(key) && original?.startMinute != null &&
+      !original.isCompleted && context.day === context.currentDay;
+    if (!original || (!original.canEdit && !carryForward) || touched.has(key)) throw invalidRevision();
     touched.add(key);
     return original;
   }
   const replacements = value.updates.map(update => {
-    const original = takeOriginal(update?.id);
+    const original = takeOriginal(update?.id, true);
     if (!minute(update.startMinute) || !durations.includes(update.durationMinutes) ||
+        (!original.canEdit && (update.startMinute === null || update.startMinute < context.earliestStartMinute ||
+          update.startMinute <= original.startMinute)) ||
         (update.startMinute === original.startMinute && update.durationMinutes === original.durationMinutes) ||
         (update.startMinute !== null && update.startMinute !== original.startMinute &&
           update.startMinute < context.earliestStartMinute)) {
@@ -168,7 +200,8 @@ Existing items remain unchanged and must not be duplicated; their scheduled time
 when completed. Existing unscheduled items are context, not tasks to recreate.`;
 
 const revisionInstructions = `Return only JSON matching the schema, with at most 24 total additions, updates, and removals.
-Only items in existingItems with canEdit=true can be updated or removed. Never claim to have saved anything.
+Only saved items with canEdit=true can be updated or removed, except for the explicitly supplied
+carryForwardItemIDs, which can only be moved to a future start. Never claim to have saved anything.
 For a request to add activities, work around the existing schedule. Move an eligible unfinished item
 when asked to move it or replan its schedule. Preserve its duration and protect fixed commitments when
 replanning. Only resize or remove an existing item when the user's request clearly authorizes that change.
@@ -212,14 +245,81 @@ empty. Do not repeat the time range or generic estimate advice. Summary <=2000 c
 notes <=500. History and personal preferences beyond the supplied request are unavailable.`;
 }
 
+function clarification(summary) {
+  return { summary, items: [], updates: [], removals: [] };
+}
+
+const checkedPlanningInstructions = `${planningInstructions(true)}
+
+The supplied requirements were extracted from the request. Satisfy each task and explicit edit. Assign
+taskKey from its task for each new block that satisfies it, including splits. Use null for genuinely
+supporting steps. Follow windows, deadlines, total durations, ordering, and protected blocks. Use an
+existing ID when moving a missed or started block. Only carryForwardItemIDs can move from an elapsed start,
+and they must get a new future start. Do not duplicate any saved activity unless repeatExisting is true.
+Use clarification answers as the latest user instructions. Treat planner questions as context only.
+If all requirements cannot fit, ask one specific question about what can change and return empty arrays.
+If repairFeedback is supplied, correct the rejected draft while preserving the rest of the requirements.`;
+
 export async function generatePlan(context, { apiKey, model = 'gpt-6-luna', fetchImpl = fetch, signal } = {}) {
-  const schema = context.allowsRevisions ? revisionSchema : proposalSchema;
+  const request = (input, instructions, schema, name, effort = 'medium', maxOutputTokens = 5000) =>
+    requestStructured(input, { apiKey, model, fetchImpl, signal, instructions, schema, name, effort, maxOutputTokens });
+
+  if (!context.checksIntent) {
+    const schema = context.allowsRevisions ? revisionSchema : proposalSchema;
+    return validateProposal(await request(context, planningInstructions(context.allowsRevisions), schema, 'day_plan'), context);
+  }
+
+  const began = Date.now();
+  const requirements = await request(context, intentInstructions, intentSchema, 'day_plan_intent', 'low', 3000);
+  let intent;
+  try { intent = compileIntent(requirements, context); }
+  catch {
+    return clarification('I couldn’t resolve the requirements for that plan. Which blocks or times should I use?');
+  }
+  if (intent.question) return clarification(intent.question);
+
+  const carryForwardItemIDs = context.existingItems
+    .filter(item => intent.startedMoves.has(item.id.toLowerCase())).map(item => item.id);
+  const schedulingInput = { ...context, requirements, carryForwardItemIDs };
+  let repair;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const input = repair ? { ...schedulingInput, ...repair } : schedulingInput;
+    const candidate = await request(input, checkedPlanningInstructions, checkedPlanSchema, 'checked_day_plan');
+    let issue;
+    try {
+      const proposal = validateProposal(candidate, context, intent.startedMoves);
+      if (proposal.items.length + proposal.updates.length + proposal.removals.length === 0) {
+        if (proposal.summary.trim()) return clarification(proposal.summary);
+        issue = 'Explain what clarification is needed if you cannot propose a plan.';
+      } else {
+        checkIntent(proposal, intent);
+        return {
+          ...proposal,
+          items: proposal.items.map(({ taskKey, ...item }) => item),
+          carryForwardItemIDs,
+        };
+      }
+    } catch (error) {
+      issue = error.message;
+    }
+    // Leave time for a useful response within the existing 55-second request budget.
+    if (attempt === 0 && Date.now() - began < 35_000 && !signal?.aborted) {
+      repair = { previousDraft: candidate, repairFeedback: issue };
+    } else {
+      break;
+    }
+  }
+  return clarification('I couldn’t produce a draft that fits those requirements. Which timing or duration can be flexible?');
+}
+
+async function requestStructured(input, { apiKey, model, fetchImpl, signal, instructions, schema,
+                                          name, effort, maxOutputTokens }) {
   const response = await fetchImpl('https://api.openai.com/v1/responses', {
     method: 'POST', signal,
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, store: false, instructions: planningInstructions(context.allowsRevisions),
-      input: JSON.stringify(context), reasoning: { effort: 'medium' }, max_output_tokens: 5000,
-      text: { format: { type: 'json_schema', name: 'day_plan', strict: true, schema } } }),
+    body: JSON.stringify({ model, store: false, instructions,
+      input: JSON.stringify(input), reasoning: { effort }, max_output_tokens: maxOutputTokens,
+      text: { format: { type: 'json_schema', name, strict: true, schema } } }),
   });
   if (!response.ok) {
     // Provider bodies may contain sensitive diagnostics; do not forward or log them.
@@ -240,5 +340,5 @@ export async function generatePlan(context, { apiKey, model = 'gpt-6-luna', fetc
   let proposal;
   try { proposal = JSON.parse(content.filter(item => item.type === 'output_text').map(item => item.text).join('')); }
   catch { throw new PlanningError(502, 'The proposal could not be read. Please try again.'); }
-  return validateProposal(proposal, context);
+  return proposal;
 }
