@@ -25,14 +25,21 @@ export const intentSchema = object({
   })),
   changes: array(object({
     id: string, action: { type: 'string', enum: actions }, carryForward: boolean,
+    durationDirection: { type: ['string', 'null'], enum: ['longer', 'shorter', null] },
     requestExcerpt: string, ...timing,
   })),
 });
 
+export const conversationInstructions = `The prompt and clarification question-answer pairs form one
+request. Read the prompt first, then apply each answer to its question in order. Keep the original
+targets, goals, and constraints unless the user changes them. Questions provide context only. A
+relative answer such as "30 minutes more" adds 30 minutes to the original duration of the block the
+question refers to. Use the resulting total for the requested edit.`;
+
 export const intentInstructions = `Read the user's request and selected day. Return requirements for a separate
 scheduler. Capture every requested activity, its requested total duration, fixed start or start window,
 deadline, ordering, explicit free time, and saved items to keep fixed. Use local minutes after midnight.
-Use clarification answers to complete or correct the original request. Planner questions are context only.
+${conversationInstructions}
 Use the same earliestStart and latestStart for an exact start. Only encode a time, order, or duration as
 a requirement when stated or clearly implied. Use null when the scheduler should choose, and a short unique
 key for each new task (task-1, task-2, ...). Each after entry is a task key or saved ID whose activity must
@@ -50,13 +57,17 @@ user tells you was missed. An explicitly identified group may match several save
 earlier block alone does not prove it was missed.
 Never create a second task to represent a saved block that is being moved. Keep completed blocks protected.
 Use keep for named protected commitments. Only allow a resize, unschedule, or removal when requested.
+A request for more or less time on an identifiable editable block authorizes resizing it, even when
+the amount is open. Set durationDirection to longer or shorter for a directional resize, otherwise
+null. For a resize by a specified amount, compute totalMinutes from the existing block's duration.
+For an unspecified amount, leave totalMinutes null so the scheduler can choose based on the day.
 
-If a consequential ambiguity prevents a useful schedule, return one focused question in the user's language,
-preserving the useful information in the request for when the user answers. Ask which blocks were missed if
-the request doesn't identify them. Ask to select Today for "from now" when a different day is open. If a fixed
-appointment has no end or duration, ask for that. Times must fit on the selected day. The app uses durations
-in 15-minute increments, with a maximum 240 minutes per block. Ask what to use for an incompatible explicit
-duration. Otherwise leave question null and let the scheduler decide flexible details.`;
+Default to question=null and let the scheduler choose reasonable amounts, starts, and other open
+details. A known appointment start with no end or duration can be scheduled with an estimate. Ask one
+focused question only when a material issue blocks a useful draft, such as an unidentified saved
+block, missed blocks the user has not identified, or incompatible explicit requirements. Ask to
+select Today for "from now" when a different day is open. Times must fit on the selected day. The app
+uses durations in 15-minute increments, with a maximum 240 minutes per block.`;
 
 const localMinute = value => Number.isInteger(value) && value >= 0 && value <= 1440;
 const normalize = value => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -94,6 +105,11 @@ export function compileIntent(value, context) {
     if (!original || changes.has(id) || keep.has(id) || !actions.includes(change.action) ||
         typeof change.carryForward !== 'boolean' || typeof change.requestExcerpt !== 'string' ||
         !normalize(change.requestExcerpt) || !userText.some(source => source.includes(normalize(change.requestExcerpt)))) {
+      throw invalidIntent();
+    }
+    if (change.durationDirection !== null &&
+        (!['longer', 'shorter'].includes(change.durationDirection) ||
+          !['resize', 'moveAndResize'].includes(change.action))) {
       throw invalidIntent();
     }
     if (!original.canEdit) {
@@ -149,7 +165,8 @@ export function checkIntent(plan, intent) {
     const original = intent.originals.get(id);
     const change = intent.changes.get(id);
     const moved = update.startMinute !== original.startMinute;
-    const resized = update.durationMinutes !== original.durationMinutes;
+    const durationChange = update.durationMinutes - original.durationMinutes;
+    const resized = durationChange !== 0;
     if (intent.keep.has(id) || (!change && (!intent.replan || resized || update.startMinute === null))) {
       fail('Keep protected blocks fixed and only move future blocks during a general replan.');
     }
@@ -162,6 +179,10 @@ export function checkIntent(plan, intent) {
       remove: false,
     };
     if (!matches[action]) fail('Use only the type of edit the user requested for each saved block.');
+    if ((change?.durationDirection === 'longer' && durationChange <= 0) ||
+        (change?.durationDirection === 'shorter' && durationChange >= 0)) {
+      fail('Change the duration of the original block in the requested direction.');
+    }
     final.set(id, [update]);
     revised.add(id);
   }

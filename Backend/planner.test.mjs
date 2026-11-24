@@ -147,6 +147,52 @@ test('checked planning repairs an omitted task before returning a proposal', asy
   assert.ok(result.items.every(block => !('taskKey' in block)));
 });
 
+test('an open-ended request for more time uses a feasible increase on the same block', async () => {
+  const id = 'aaaaaaaa-0000-0000-0000-000000000000';
+  const prompt = 'I need more time for Study.';
+  const ctx = validateContext({ ...context(), prompt, allowsRevisions: true, checksIntent: true,
+    existingItems: [{ ...item(660, 'Study'), id, isCompleted: false }],
+  }, now);
+  const intent = requirements({ changes: [timed({
+    id, action: 'resize', carryForward: false, durationDirection: 'longer', requestExcerpt: prompt,
+  })] });
+  const longer = proposal({ updates: [{ id, startMinute: 660, durationMinutes: 90 }] });
+  const attempts = [
+    [proposal({ summary: 'How much more time do you need?' }), /reasonable estimates/],
+    [proposal({ updates: [{ id, startMinute: 660, durationMinutes: 45 }] }), /requested direction/],
+  ];
+  for (const [firstDraft, feedback] of attempts) {
+    const { fetchImpl, requests } = mockResponses(intent, firstDraft, longer);
+    assert.deepEqual(await generatePlan(ctx, { apiKey: 'test', fetchImpl }),
+      { ...longer, carryForwardItemIDs: [] });
+    assert.match(JSON.parse(requests[2].input).repairFeedback, feedback);
+  }
+});
+
+test('a relative clarification keeps the original target and verifies the final duration', async () => {
+  const id = 'aaaaaaaa-0000-0000-0000-000000000000';
+  const prompt = 'I need more time for Study. Keep the afternoon free after 2 PM.';
+  const clarifications = [{ question: 'How much more time for Study?', answer: '30 minutes more' }];
+  const ctx = validateContext({ ...context(), prompt, clarifications, allowsRevisions: true, checksIntent: true,
+    existingItems: [{ ...item(660, 'Study'), id, isCompleted: false }],
+  }, now);
+  const intent = requirements({ free: [{ start: 840, end: 1440 }], changes: [timed({
+    id, action: 'resize', carryForward: false, durationDirection: 'longer',
+    requestExcerpt: 'I need more time for Study.', totalMinutes: 90,
+  })] });
+  const shorter = proposal({ updates: [{ id, startMinute: 660, durationMinutes: 75 }] });
+  const longer = proposal({ updates: [{ id, startMinute: 660, durationMinutes: 90 }] });
+  const { fetchImpl, requests } = mockResponses(intent, shorter, longer);
+  assert.deepEqual(await generatePlan(ctx, { apiKey: 'test', fetchImpl }),
+    { ...longer, carryForwardItemIDs: [] });
+  for (const request of requests) {
+    const input = JSON.parse(request.input);
+    assert.equal(input.prompt, prompt);
+    assert.deepEqual(input.clarifications, clarifications);
+  }
+  assert.match(JSON.parse(requests[2].input).repairFeedback, /requested total duration/);
+});
+
 test('a missed or started block can be moved by ID when the user identifies it', async () => {
   const id = 'aaaaaaaa-0000-0000-0000-000000000000';
   const completedID = 'bbbbbbbb-0000-0000-0000-000000000000';
@@ -157,7 +203,7 @@ test('a missed or started block can be moved by ID when the user identifies it',
       { ...item(500, 'Read'), id: completedID, isCompleted: true },
     ],
   }, now);
-  const change = timed({ id, action: 'move', carryForward: true, requestExcerpt: prompt,
+  const change = timed({ id, action: 'move', carryForward: true, durationDirection: null, requestExcerpt: prompt,
     earliestStart: 660, latestStart: 660 });
   const moved = proposal({ updates: [{ id, startMinute: 660, durationMinutes: 60 }] });
   const requests = mockResponses(requirements({ changes: [change] }),
@@ -186,7 +232,7 @@ test('clarification can identify a missed block without replacing the original r
     proposal({ summary: question }));
 
   const answer = 'I missed Study. Move it to noon.';
-  const change = timed({ id, action: 'move', carryForward: true, requestExcerpt: answer,
+  const change = timed({ id, action: 'move', carryForward: true, durationDirection: null, requestExcerpt: answer,
     earliestStart: 720, latestStart: 720 });
   const draft = proposal({ updates: [{ id, startMinute: 720, durationMinutes: 60 }] });
   const replies = mockResponses(requirements({ changes: [change] }), draft);

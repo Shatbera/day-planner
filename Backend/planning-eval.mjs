@@ -82,6 +82,27 @@ const cases = [
     check: plan => !plan.items.length && !plan.updates.length &&
       plan.removals.length === 1 && plan.removals[0].toLowerCase() === future.id,
   },
+  {
+    name: 'Estimate an increase without asking for an amount',
+    prompt: 'I need more time for Groceries today. Keep my evening after 6 PM free.',
+    check(plan) {
+      const [update] = plan.updates;
+      return plan.updates.length === 1 && !plan.items.length && !plan.removals.length &&
+        update.id.toLowerCase() === future.id && update.startMinute === future.startMinute &&
+        update.durationMinutes > future.durationMinutes && end(update) <= 1080;
+    },
+  },
+  {
+    name: 'Apply a relative reply to the original request',
+    prompt: 'I need more time for Groceries today.',
+    clarifications: [{ question: 'How much more time for Groceries?', answer: '30 minutes more' }],
+    check(plan) {
+      const [update] = plan.updates;
+      return plan.updates.length === 1 && !plan.items.length && !plan.removals.length &&
+        update.id.toLowerCase() === future.id && update.startMinute === future.startMinute &&
+        update.durationMinutes === future.durationMinutes + 30;
+    },
+  },
 ];
 
 const apiKey = process.env.OPENAI_API_KEY;
@@ -100,7 +121,8 @@ for (const evaluation of cases) {
   try {
     const context = validateContext({
       day: evaluation.day ?? currentDay, currentDay, timeZone: 'Europe/Paris', earliestStartMinute: 0,
-      prompt: evaluation.prompt, existingItems: evaluation.day === tomorrow ? [] : schedule,
+      prompt: evaluation.prompt, clarifications: evaluation.clarifications,
+      existingItems: evaluation.day === tomorrow ? [] : schedule,
       allowsRevisions: true, checksIntent,
     }, now);
     const output = await generatePlan(context, { apiKey, model, signal: AbortSignal.timeout(55_000) });
