@@ -20,6 +20,9 @@ const payload = () => ({
   allowsRevisions: true, checksIntent: true, prompt: 'Plan study and errands. Keep the evening free.',
   clarifications: [{ question: 'Which subject?', answer: 'Python' }],
   existingItems: [{ id: classID, title: 'Class', startMinute: 840, durationMinutes: 60, isCompleted: false }],
+  referenceDay: { day: '2026-11-14', items: [
+    { title: 'Morning walk', startMinute: 540, durationMinutes: 30, isCompleted: true },
+  ] },
   adjustment: {
     draft: { items: [item('Python practice', 660, { id: studyID }), item('Errands', 720, { id: errandsID })],
       updates: [], removals: [], carryForwardItemIDs: [] },
@@ -49,6 +52,7 @@ test('adjustment receives the original exchange and changes only the selected dr
   const input = JSON.parse(requests[0].input);
   assert.equal(input.prompt, ctx.prompt);
   assert.deepEqual(input.clarifications, ctx.clarifications);
+  assert.deepEqual(input.referenceDay, ctx.referenceDay);
   assert.deepEqual(input.adjustment, ctx.adjustment);
   assert.deepEqual(plan.items, [
     ctx.adjustment.draft.items[0],

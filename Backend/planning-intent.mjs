@@ -36,16 +36,28 @@ targets, goals, and constraints unless the user changes them. Questions provide 
 relative answer such as "30 minutes more" adds 30 minutes to the original duration of the block the
 question refers to. Use the resulting total for the requested edit.`;
 
+export const dayContextInstructions = `The selected day (day) is the destination. existingItems are its
+saved blocks. When present, referenceDay describes the other day and its saved blocks. Use it as
+read-only context. When asked to copy blocks from that day, draft new items on the selected day.
+Keep their titles, durations, and local start times unless the user asks for changes. Preserve
+unscheduled blocks as unscheduled and include completed source blocks when the user asks to copy
+everything. Copies start as new incomplete items. An identical occurrence already on the destination
+counts as present. A conflict at a copied time is a reason to ask what should move unless the user
+has given enough flexibility to resolve it. Only plan changes for the selected day.`;
+
 export const intentInstructions = `Read the user's request and selected day. Return requirements for a separate
 scheduler. Capture every requested activity, its requested total duration, fixed start or start window,
 deadline, ordering, explicit free time, and saved items to keep fixed. Use local minutes after midnight.
 ${conversationInstructions}
+${dayContextInstructions}
 Use the same earliestStart and latestStart for an exact start. Only encode a time, order, or duration as
 a requirement when stated or clearly implied. Use null when the scheduler should choose, and a short unique
 key for each new task (task-1, task-2, ...). Each after entry is a task key or saved ID whose activity must
 finish first. Capture stated travel time and other requested steps separately when they have distinct durations.
 Use canSplit for totals that may be spread over the day. Use unscheduled when the user asks to leave it off
-the timeline. Only set repeatExisting if the user asks for another occurrence of a saved activity.
+the timeline. Set repeatExisting only if the user asks for another occurrence or asks to copy a
+distinct occurrence of a title already on the destination. Include a task for each requested source
+block that needs a copy.
 
 Resolve named saved blocks to their IDs. Put explicit operations on saved blocks in changes, and include the
 exact excerpt of the request authorizing each operation. Replan alone means replan future flexible blocks,

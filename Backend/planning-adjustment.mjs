@@ -1,6 +1,7 @@
 import {
   PlanningError, durations, isItemID, minute, requestStructured, revisionSchema, text, validateProposal,
 } from './planner.mjs';
+import { dayContextInstructions } from './planning-intent.mjs';
 
 const outcomes = ['draft', 'question', 'no_change'];
 const ids = { type: 'array', items: { type: 'string' } };
@@ -22,6 +23,7 @@ const schema = {
 };
 
 const instructions = `Revise the current Day Planner draft with the smallest useful set of edits.
+${dayContextInstructions}
 The original request, its answers, and earlier adjustment turns give context. The current draft
 includes any manual edits and is authoritative. Read the latest adjustment request and its answers
 together. Questions provide context for their answers. Honor any earlier user constraints that the
@@ -30,7 +32,8 @@ sensible amounts when the user delegates them, and ask only when a decision bloc
 
 Return only the changes to make, using IDs from draft.items (new suggestions) or existingItems
 (saved blocks). Compute availability after applying the current draft, whose saved updates and
-removals override the existing schedule. Omit anything that should stay as it is.
+removals override the existing schedule. An identical occurrence already in the draft counts as
+present when copying. Omit anything that should stay as it is.
 - Use items only for genuinely new suggestions.
 - Use updates with the target ID, its final local startMinute (null for unscheduled), and final
   durationMinutes. Use title=null to keep its current draft title. Read relative times and
