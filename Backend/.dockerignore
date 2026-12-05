@@ -3,4 +3,5 @@
 !planner.mjs
 !planning-adjustment.mjs
 !planning-intent.mjs
+!planning-replan.mjs
 !server.mjs

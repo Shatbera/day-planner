@@ -4,9 +4,11 @@ import { resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { PlanningError, generatePlan, validateContext } from './planner.mjs';
 import { generateAdjustment } from './planning-adjustment.mjs';
+import { generateReplan } from './planning-replan.mjs';
 
 export function createPlanningServer({ apiKey, model, accessToken,
-                                       generate = generatePlan, adjust = generateAdjustment, now = () => new Date() }) {
+                                       generate = generatePlan, adjust = generateAdjustment, replan = generateReplan,
+                                       now = () => new Date() }) {
   let active = 0;
   let recent = [];
   let daily = [];
@@ -16,7 +18,8 @@ export function createPlanningServer({ apiKey, model, accessToken,
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const send = (status, value) => { response.writeHead(status); response.end(JSON.stringify(value)); };
     if (request.url === '/health' && request.method === 'GET') return send(200, { status: 'ok' });
-    if (request.url !== '/v1/plan') return send(404, { error: 'Not found.' });
+    const isReplan = request.url === '/v1/replan';
+    if (request.url !== '/v1/plan' && !isReplan) return send(404, { error: 'Not found.' });
     if (request.method !== 'POST') return send(405, { error: 'Use POST.' });
     if (accessToken) {
       const supplied = Buffer.from(request.headers.authorization?.replace(/^Bearer /i, '') ?? '');
@@ -51,11 +54,14 @@ export function createPlanningServer({ apiKey, model, accessToken,
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { throw new PlanningError(422, 'Send a valid planning request.'); }
-      const context = validateContext(body, now());
+      const context = validateContext(isReplan ? body?.context : body, now(), { forReplan: isReplan });
       recent.push(timestamp); daily.push(timestamp); active++; counted = true;
-      const plan = context.adjustment === undefined ? generate : adjust;
-      const proposal = await plan(context, { apiKey, model, signal: controller.signal });
-      if (!controller.signal.aborted) send(200, proposal);
+      const plan = isReplan ? replan : context.adjustment === undefined ? generate : adjust;
+      const proposal = await plan(context, { apiKey, model, signal: controller.signal, fixedItemIDs: body.fixedItemIDs });
+      if (!controller.signal.aborted) {
+        if (isReplan && proposal === null) response.writeHead(204).end();
+        else send(200, proposal);
+      }
       else if (!response.destroyed) send(504, { error: 'Planning timed out. Please try again.' });
     } catch (error) {
       if (!response.destroyed) send(error instanceof PlanningError ? error.status : 503,

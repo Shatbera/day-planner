@@ -91,20 +91,24 @@ function validClarifications(clarifications, prompt) {
     clarifications.reduce((size, entry) => size + entry.answer.length, prompt.length) <= 4000;
 }
 
-function validateReferenceDay(reference, day) {
+const validExistingDuration = (duration, forReplan) => forReplan
+  ? Number.isInteger(duration) && duration > 0 && duration <= 1500
+  : durations.includes(duration);
+
+function validateReferenceDay(reference, day, forReplan) {
   if (reference === undefined) return undefined;
   const invalid = () => new PlanningError(422, 'The other day’s plan could not be read.');
   if (reference?.day !== day || !Array.isArray(reference.items) || reference.items.length > 250) throw invalid();
   const items = reference.items.map(item => {
     const startMinute = item?.startMinute ?? null;
     if (!item || !text(item.title, 200) || !minute(startMinute) ||
-        !durations.includes(item.durationMinutes) || typeof item.isCompleted !== 'boolean') throw invalid();
+        !validExistingDuration(item.durationMinutes, forReplan) || typeof item.isCompleted !== 'boolean') throw invalid();
     return { title: item.title, startMinute, durationMinutes: item.durationMinutes, isCompleted: item.isCompleted };
   });
   return { day, items };
 }
 
-export function validateContext(value, now = new Date()) {
+export function validateContext(value, now = new Date(), { forReplan = false } = {}) {
   if (!value || !text(value.prompt, 4000) || !text(value.timeZone, 100) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(value.day) || !Array.isArray(value.existingItems) ||
       value.existingItems.length > 250 || !Number.isInteger(value.earliestStartMinute) ||
@@ -123,13 +127,13 @@ export function validateContext(value, now = new Date()) {
   if (value.currentDay !== clock.day || ![clock.day, tomorrowDay].includes(value.day)) {
     throw new PlanningError(422, 'Choose Today or Tomorrow again.');
   }
-  const referenceDay = validateReferenceDay(value.referenceDay, value.day === clock.day ? tomorrowDay : clock.day);
+  const referenceDay = validateReferenceDay(value.referenceDay, value.day === clock.day ? tomorrowDay : clock.day, forReplan);
   const ids = new Set();
   const currentMinute = clock.minute + (clock.second + now.getMilliseconds() / 1000) / 60;
   const existingItems = value.existingItems.map(item => {
     const startMinute = item?.startMinute ?? null; // Earlier iPhone builds omit the key for unscheduled items.
     if (!item || !text(item.title, 200) || !minute(startMinute) ||
-        !durations.includes(item.durationMinutes) || typeof item.isCompleted !== 'boolean') {
+        !validExistingDuration(item.durationMinutes, forReplan) || typeof item.isCompleted !== 'boolean') {
       throw new PlanningError(422, 'The existing plan could not be read.');
     }
     if (!value.allowsRevisions) return { ...item, startMinute };
@@ -142,16 +146,16 @@ export function validateContext(value, now = new Date()) {
     return { ...item, startMinute, canEdit };
   });
   const earliest = value.day === clock.day ? Math.min(1440, Math.ceil(currentMinute / 15) * 15) : 0;
-  return { ...value, existingItems, ...(referenceDay && { referenceDay }),
+  return { ...value, existingItems, ...(referenceDay && { referenceDay }), ...(forReplan && { currentMinute }),
     earliestStartMinute: Math.max(value.earliestStartMinute, earliest) };
 }
 
-export function validateProposal(value, context, startedMoves = new Set()) {
+export function validateProposal(value, context, startedMoves = new Set(), { forReplan = false } = {}) {
   if (!value || !text(value.summary, 2000, true) || !Array.isArray(value.items) || value.items.length > 24) {
     throw new PlanningError(502, 'The proposal could not be used. Please try again.');
   }
   const { replacements, touched } = context.allowsRevisions
-    ? validateRevisions(value, context, startedMoves) : { replacements: [], touched: new Set() };
+    ? validateRevisions(value, context, startedMoves, forReplan) : { replacements: [], touched: new Set() };
   const occupied = context.allowsRevisions
     ? context.existingItems.filter(item => !touched.has(item.id.toLowerCase()))
     : [...context.existingItems];
@@ -180,29 +184,34 @@ function invalidRevision() {
   return new PlanningError(502, 'The proposed changes could not be used. Please try again.');
 }
 
-function validateRevisions(value, context, startedMoves) {
+function validateRevisions(value, context, startedMoves, forReplan) {
   if (!Array.isArray(value.updates) || !Array.isArray(value.removals) ||
       value.items.length + value.updates.length + value.removals.length > 24) {
     throw invalidRevision();
   }
   const existingItems = new Map(context.existingItems.map(item => [item.id.toLowerCase(), item]));
   const touched = new Set();
-  function takeOriginal(id, forUpdate = false) {
+  function takeOriginal(id, update) {
     if (!isItemID(id)) throw invalidRevision();
     const key = id.toLowerCase();
     const original = existingItems.get(key);
-    const carryForward = forUpdate && startedMoves.has(key) && original?.startMinute != null &&
+    const carryForward = update && startedMoves.has(key) && original?.startMinute != null &&
       !original.isCompleted && context.day === context.currentDay;
-    if (!original || (!original.canEdit && !carryForward) || touched.has(key)) throw invalidRevision();
+    const activeExtension = forReplan && update && original?.startMinute != null && !original.isCompleted &&
+      context.day === context.currentDay && original.startMinute <= context.currentMinute &&
+      original.startMinute + original.durationMinutes > context.currentMinute &&
+      update.startMinute === original.startMinute && update.durationMinutes > original.durationMinutes &&
+      (update.title == null || update.title === original.title);
+    if (!original || (!original.canEdit && !carryForward && !activeExtension) || touched.has(key)) throw invalidRevision();
     touched.add(key);
-    return original;
+    return { original, activeExtension };
   }
   const replacements = value.updates.map(update => {
-    const original = takeOriginal(update?.id, true);
+    const { original, activeExtension } = takeOriginal(update?.id, update);
     const title = update.title ?? original.title;
     if (!minute(update.startMinute) || !durations.includes(update.durationMinutes) ||
         (update.title != null && !text(update.title, 200)) ||
-        (!original.canEdit && (update.startMinute === null || update.startMinute < context.earliestStartMinute ||
+        (!original.canEdit && !activeExtension && (update.startMinute === null || update.startMinute < context.earliestStartMinute ||
           update.startMinute <= original.startMinute)) ||
         (update.startMinute === original.startMinute && update.durationMinutes === original.durationMinutes &&
           title === original.title) ||
