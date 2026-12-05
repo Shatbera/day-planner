@@ -197,21 +197,24 @@ function validateRevisions(value, context, startedMoves, forReplan) {
     const original = existingItems.get(key);
     const carryForward = update && startedMoves.has(key) && original?.startMinute != null &&
       !original.isCompleted && context.day === context.currentDay;
-    const activeExtension = forReplan && update && original?.startMinute != null && !original.isCompleted &&
+    const activeResize = forReplan && update && original?.startMinute != null && !original.isCompleted &&
       context.day === context.currentDay && original.startMinute <= context.currentMinute &&
       original.startMinute + original.durationMinutes > context.currentMinute &&
-      update.startMinute === original.startMinute && update.durationMinutes > original.durationMinutes &&
+      update.startMinute === original.startMinute && update.durationMinutes !== original.durationMinutes &&
+      update.startMinute + update.durationMinutes > context.currentMinute &&
       (update.title == null || update.title === original.title);
-    if (!original || (!original.canEdit && !carryForward && !activeExtension) || touched.has(key)) throw invalidRevision();
+    if (!original || (!original.canEdit && !carryForward && !activeResize) || touched.has(key)) throw invalidRevision();
     touched.add(key);
-    return { original, activeExtension };
+    return { original, activeResize };
   }
+  const calendarEdits = new Set(forReplan ? value.calendarEditItemIDs : []);
   const replacements = value.updates.map(update => {
-    const { original, activeExtension } = takeOriginal(update?.id, update);
+    const { original, activeResize } = takeOriginal(update?.id, update);
     const title = update.title ?? original.title;
-    if (!minute(update.startMinute) || !durations.includes(update.durationMinutes) ||
+    if (!minute(update.startMinute) ||
+        !validExistingDuration(update.durationMinutes, calendarEdits.has(update.id.toLowerCase())) ||
         (update.title != null && !text(update.title, 200)) ||
-        (!original.canEdit && !activeExtension && (update.startMinute === null || update.startMinute < context.earliestStartMinute ||
+        (!original.canEdit && !activeResize && (update.startMinute === null || update.startMinute < context.earliestStartMinute ||
           update.startMinute <= original.startMinute)) ||
         (update.startMinute === original.startMinute && update.durationMinutes === original.durationMinutes &&
           title === original.title) ||

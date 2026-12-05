@@ -17,13 +17,14 @@ const command = (prompt, items = []) => ({
 });
 const draft = changes => ({
   items: [], updates: [], removals: [], keepItemIDs: [], carryForwardItemIDs: [],
-  swapItemIDs: [], keepFree: [], shiftConflicts: false, ...changes,
+  swapItemIDs: [], keepFree: [], calendarEdits: [], repeatTitles: [], shiftConflicts: false, ...changes,
 });
 
-async function generate(input, output, fixedItemIDs = []) {
+async function generate(input, output, fixedItemIDs = [], allowsCalendarEdits = true) {
   const context = validateContext(input, now, { forReplan: true });
   let calls = 0;
-  const result = await generateReplan(context, { apiKey: 'test', fixedItemIDs, fetchImpl: async (_, options) => {
+  const result = await generateReplan(context, { apiKey: 'test', fixedItemIDs, allowsCalendarEdits,
+    fetchImpl: async (_, options) => {
     calls++;
     const body = JSON.parse(options.body);
     assert.equal(body.text.format.name, 'timeline_command');
@@ -90,6 +91,52 @@ test('unrelated input and forbidden moves produce no draft', async () => {
   assert.equal(await generate(past, draft({
     updates: [{ id: study.id, startMinute: 480, durationMinutes: 180 }],
   })), null);
+});
+
+test('a direct request resizes or moves the same imported block at its exact duration', async () => {
+  for (const [prompt, update] of [
+    ['Extend class by 30 minutes.', { id: fixedClass.id, startMinute: 720, durationMinutes: 80 }],
+    ['Move class to 1 PM.', { id: fixedClass.id, startMinute: 780, durationMinutes: 50 }],
+  ]) {
+    const reply = draft({ updates: [update], calendarEdits: [{ id: fixedClass.id, target: 'class' }] });
+    const input = command(prompt, [fixedClass]);
+    const result = await generate(input, reply, [fixedClass.id]);
+    assert.deepEqual(result.updates, [update]);
+    assert.deepEqual(result.calendarEditItemIDs, [fixedClass.id]);
+    assert.deepEqual(result.items, []);
+    assert.equal(await generate(input, reply, [fixedClass.id], false), null);
+  }
+});
+
+test('generic replans and commands about another block cannot authorize a calendar edit', async () => {
+  const update = { id: fixedClass.id, startMinute: 780, durationMinutes: 50 };
+  assert.equal(await generate(command('Replan my afternoon.', [fixedClass]), draft({
+    updates: [update],
+  }), [fixedClass.id]), null);
+  assert.equal(await generate(command('Move reading to 1 PM.', [reading, fixedClass]), draft({
+    updates: [update], calendarEdits: [{ id: fixedClass.id, target: 'reading' }],
+  }), [fixedClass.id]), null);
+});
+
+test('an active imported block can be shortened if its new end is in the future', async () => {
+  const active = { ...fixedClass, startMinute: 570, durationMinutes: 60 };
+  const input = command('Shorten my current block by 15 minutes.', [active]);
+  const buildDraft = durationMinutes => draft({
+    updates: [{ id: active.id, startMinute: 570, durationMinutes }],
+    calendarEdits: [{ id: active.id, target: 'current block' }],
+  });
+  const result = await generate(input, buildDraft(45), [active.id]);
+  assert.equal(result.updates[0].durationMinutes, 45);
+  assert.deepEqual(result.calendarEditItemIDs, [active.id]);
+  assert.equal(await generate(input, buildDraft(30), [active.id]), null);
+});
+
+test('a resize cannot be replaced by a same-title addition, while a requested second block can', async () => {
+  const duplicate = { title: ' CLASS ', startMinute: 780, durationMinutes: 30, durationIsEstimate: false, note: '' };
+  assert.equal(await generate(command('Extend class.', [fixedClass]), draft({ items: [duplicate] }), [fixedClass.id]), null);
+  const result = await generate(command('Add another class block at 1 PM.', [fixedClass]),
+    draft({ items: [duplicate], repeatTitles: ['Class'] }), [fixedClass.id]);
+  assert.deepEqual(result.items, [duplicate]);
 });
 
 test('the separate Replan endpoint gives an empty HTTP response when nothing should change', async t => {

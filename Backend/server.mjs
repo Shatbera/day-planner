@@ -57,7 +57,8 @@ export function createPlanningServer({ apiKey, model, accessToken,
       const context = validateContext(isReplan ? body?.context : body, now(), { forReplan: isReplan });
       recent.push(timestamp); daily.push(timestamp); active++; counted = true;
       const plan = isReplan ? replan : context.adjustment === undefined ? generate : adjust;
-      const proposal = await plan(context, { apiKey, model, signal: controller.signal, fixedItemIDs: body.fixedItemIDs });
+      const proposal = await plan(context, { apiKey, model, signal: controller.signal, fixedItemIDs: body.fixedItemIDs,
+        allowsCalendarEdits: body.allowsCalendarEdits === true });
       if (!controller.signal.aborted) {
         if (isReplan && proposal === null) response.writeHead(204).end();
         else send(200, proposal);

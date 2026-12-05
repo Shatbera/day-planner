@@ -2,11 +2,21 @@ import { PlanningError, durations, isItemID, minute, requestStructured, revision
 import { dayContextInstructions } from './planning-intent.mjs';
 
 const ids = { type: 'array', items: { type: 'string' } };
+const strings = { type: 'array', items: { type: 'string' } };
 const { summary, ...changes } = revisionSchema.properties;
 const schema = {
   type: 'object', additionalProperties: false,
   properties: {
     ...changes,
+    updates: { ...changes.updates, items: {
+      ...changes.updates.items,
+      properties: { ...changes.updates.items.properties, durationMinutes: { type: 'integer' } },
+    } },
+    calendarEdits: { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['id', 'target'],
+      properties: { id: { type: 'string' }, target: { type: 'string' } },
+    } },
+    repeatTitles: strings,
     carryForwardItemIDs: ids,
     keepItemIDs: ids,
     swapItemIDs: ids,
@@ -22,12 +32,20 @@ schema.required = Object.keys(schema.properties);
 const instructions = `Turn the user's command into a useful draft of timeline edits. Reply with edits only.
 For an unrelated or already satisfied request, return empty edit arrays. Choose sensible details when
 the user leaves them open. Prefer the smallest useful changes. Respect specified times, durations,
-ordering, and free time. Put explicit free windows in keepFree. Never change fixedItemIDs.
+ordering, and free time. Put explicit free windows in keepFree.
 If the exact request cannot fit, draft a helpful partial edit when it respects hard constraints.
 ${dayContextInstructions}
 
 Use items for new blocks and updates or removals with saved IDs for existing blocks. Only remove saved
 blocks when explicitly requested. Preserve other blocks unless the request calls for rearranging them.
+For a move or resize, update the original ID. Never add a same-title block as a workaround for an
+edit. Set repeatTitles to the titles of separate occurrences only when the user explicitly requests
+another block or copies a distinct occurrence from the other day.
+Treat imported calendar blocks (fixedItemIDs) as anchors during a general replan. If allowsCalendarEdits
+is true and the user clearly asks to move, swap, or resize one of those specific blocks, include its ID and the exact words that
+identify it in calendarEdits.target. Quote its name, its current start time, or a reference to the
+block in progress. A block mentioned only as a constraint is not an edit target. Keep the saved ID.
+Imported blocks may be moved and resized locally, and keep their exact duration when moved.
 For an explicit swap of two scheduled blocks, give their two IDs in swapItemIDs and omit their updates.
 For an extension or a new appointment that can push flexible blocks, give its placement and set
 shiftConflicts=true if the user authorized rearranging the day. The scheduler will move conflicting
@@ -35,16 +53,50 @@ future flexible blocks later, use gaps, and leave overflowing blocks unscheduled
 commitments in keepItemIDs so they cannot be shifted. Leave shiftConflicts=false for a targeted edit
 that should leave the rest in place.
 
-An in-progress incomplete block can be extended in place when requested. Preserve its start and set
-its final duration. Move a started block only if the user identifies it and asks to move it later
+An in-progress incomplete block can be extended or shortened in place when requested. Preserve its
+start and end it after the current time. Move a started block only if the user identifies it and asks to move it later
 today. For those moves include its ID in carryForwardItemIDs. Preserve completed blocks.
-Use local wall-clock minutes, null for unscheduled, and durations from 15 through 240 in 15-minute steps.
+Use local wall-clock minutes and null for unscheduled. Use durations from 15 through 240 in 15-minute
+steps for new or manually created blocks. A targeted calendar edit can use its exact duration.
 New or moved blocks must start at or after earliestStartMinute. Use empty strings for notes.`;
 
 const end = block => block.startMinute + block.durationMinutes;
 const byStart = (a, b) => a.startMinute - b.startMinute;
 const overlaps = (a, b) => a.startMinute !== null && b.startMinute !== null &&
   a.startMinute < end(b) && b.startMinute < end(a);
+const normalized = value => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const words = value => normalized(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+function matchesTarget(block, target, context) {
+  const phrase = words(target);
+  if (!phrase) return false;
+  if (` ${words(block.title)} `.includes(` ${phrase} `)) return true;
+  if (block.startMinute === null) return false;
+  if (context.day === context.currentDay && block.startMinute <= context.currentMinute &&
+      context.currentMinute < end(block) && /\b(current|in progress|ongoing|active|right now)\b/i.test(phrase)) return true;
+  const hour = Math.floor(block.startMinute / 60);
+  const minute = String(block.startMinute % 60).padStart(2, '0');
+  const period = hour < 12 ? 'am' : 'pm';
+  const clockHour = hour % 12 || 12;
+  const shortTime = minute === '00' ? String(clockHour) : `${clockHour}:${minute}`;
+  const time = normalized(target).replace(/[ .]/g, '');
+  return [`${hour}:${minute}`, `${String(hour).padStart(2, '0')}:${minute}`,
+    `${shortTime}${period}`, `${clockHour}:${minute}${period}`].includes(time);
+}
+
+function readCalendarEdits(edits, fixed, originals, context) {
+  if (!Array.isArray(edits) || edits.length > fixed.size) return null;
+  const allowed = new Set();
+  const prompt = ` ${words(context.prompt)} `;
+  for (const edit of edits) {
+    if (!isItemID(edit?.id) || typeof edit.target !== 'string' || !edit.target.trim()) return null;
+    const id = edit.id.toLowerCase();
+    if (!fixed.has(id) || allowed.has(id) || !prompt.includes(` ${words(edit.target)} `) ||
+        !matchesTarget(originals.get(id), edit.target, context)) return null;
+    allowed.add(id);
+  }
+  return allowed;
+}
 
 function readIDs(ids, originals) {
   if (!Array.isArray(ids) || ids.length > originals.size) return null;
@@ -88,14 +140,15 @@ function shiftConflicts(plan, context, protectedIDs, free) {
   }
 }
 
-export async function generateReplan(context, { apiKey, model = 'gpt-6-luna', signal, fetchImpl = fetch, fixedItemIDs } = {}) {
+export async function generateReplan(context, { apiKey, model = 'gpt-6-luna', signal, fetchImpl = fetch,
+                                                fixedItemIDs, allowsCalendarEdits = false } = {}) {
   const originals = new Map(context.existingItems.map(item => [item.id.toLowerCase(), item]));
   const fixed = readIDs(fixedItemIDs, originals);
   if (!context.allowsRevisions || !fixed) throw new PlanningError(422, 'Invalid timeline context.');
   const input = {
     day: context.day, currentDay: context.currentDay, timeZone: context.timeZone, currentMinute: context.currentMinute,
     earliestStartMinute: context.earliestStartMinute, prompt: context.prompt, existingItems: context.existingItems,
-    referenceDay: context.referenceDay, fixedItemIDs: [...fixed],
+    referenceDay: context.referenceDay, fixedItemIDs: [...fixed], allowsCalendarEdits,
   };
   const draft = await requestStructured(input, {
     apiKey, model, signal, fetchImpl, instructions, schema, name: 'timeline_command', effort: 'medium', maxOutputTokens: 4000,
@@ -106,8 +159,12 @@ export async function generateReplan(context, { apiKey, model = 'gpt-6-luna', si
   const keep = readIDs(draft.keepItemIDs, originals);
   const carry = readIDs(draft.carryForwardItemIDs, originals);
   const swap = readIDs(draft.swapItemIDs, originals);
-  if (!keep || !carry || !swap || (swap.size !== 0 && swap.size !== 2)) return null;
+  const calendarEdits = readCalendarEdits(draft.calendarEdits, fixed, originals, context);
+  if (!keep || !carry || !swap || !calendarEdits || (swap.size !== 0 && swap.size !== 2) ||
+      (!allowsCalendarEdits && calendarEdits.size > 0) ||
+      !Array.isArray(draft.repeatTitles) || draft.repeatTitles.some(title => typeof title !== 'string')) return null;
   const protectedIDs = new Set([...fixed, ...keep]);
+  const canUpdate = id => !keep.has(id) && (!fixed.has(id) || calendarEdits.has(id));
   const free = [];
   for (const window of draft.keepFree) {
     if (!window || !Number.isInteger(window.startMinute) || !minute(window.startMinute) ||
@@ -116,15 +173,20 @@ export async function generateReplan(context, { apiKey, model = 'gpt-6-luna', si
   }
 
   const plan = { summary: '', items: draft.items, updates: draft.updates, removals: draft.removals,
-    carryForwardItemIDs: [...carry] };
-  if (![...plan.items, ...plan.updates].every(block =>
-    block && minute(block.startMinute) && durations.includes(block.durationMinutes))) return null;
+    carryForwardItemIDs: [...carry], calendarEditItemIDs: [] };
+  const repeatTitles = new Set(draft.repeatTitles.map(normalized));
+  const existingTitles = new Set(context.existingItems.map(item => normalized(item.title)));
+  if (plan.items.some(block => !block || !minute(block.startMinute) || !durations.includes(block.durationMinutes) ||
+      typeof block.title !== 'string' ||
+      (existingTitles.has(normalized(block.title)) && !repeatTitles.has(normalized(block.title))))) return null;
+  if (plan.updates.some(block => !block || !minute(block.startMinute) ||
+      !Number.isInteger(block.durationMinutes) || block.durationMinutes <= 0 || block.durationMinutes > 1500)) return null;
   if (swap.size) {
     const pair = [...swap].map(id => originals.get(id));
     if (pair.some(block => !block.canEdit || block.startMinute === null)) return null;
     const [first, second] = pair.sort(byStart);
     const changed = readIDs([...plan.updates.map(block => block.id), ...plan.removals], originals);
-    if (!changed || [...swap].some(id => changed.has(id) || protectedIDs.has(id))) return null;
+    if (!changed || [...swap].some(id => changed.has(id) || !canUpdate(id))) return null;
     const reserved = [...free, ...plan.items, ...plan.updates, ...context.existingItems.filter(block => {
       const id = block.id.toLowerCase();
       return !swap.has(id) && !changed.has(id);
@@ -141,7 +203,11 @@ export async function generateReplan(context, { apiKey, model = 'gpt-6-luna', si
     plan.updates.push(earlier, { id: first.id, startMinute: laterStart, durationMinutes: first.durationMinutes });
   }
   const edited = readIDs([...plan.updates.map(block => block?.id), ...plan.removals], originals);
-  if (!edited || [...edited].some(id => protectedIDs.has(id))) return null;
+  if (!edited || plan.removals.some(id => protectedIDs.has(id.toLowerCase())) || plan.updates.some(block => {
+    const id = block.id.toLowerCase();
+    return !canUpdate(id) || (fixed.has(id) && block.startMinute === null);
+  })) return null;
+  plan.calendarEditItemIDs = plan.updates.map(block => block.id.toLowerCase()).filter(id => calendarEdits.has(id));
   if ([...carry].some(id => {
     const original = originals.get(id);
     return original.canEdit || original.isCompleted || original.startMinute === null ||
