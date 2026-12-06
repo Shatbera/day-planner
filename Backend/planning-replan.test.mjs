@@ -20,16 +20,17 @@ const draft = changes => ({
   swapItemIDs: [], keepFree: [], calendarEdits: [], repeatTitles: [], shiftConflicts: false, ...changes,
 });
 
-async function generate(input, output, fixedItemIDs = [], allowsCalendarEdits = true) {
+async function generate(input, output, fixedItemIDs = [], allowsCalendarEdits = true, routineSummary, checkInput) {
   const context = validateContext(input, now, { forReplan: true });
   let calls = 0;
-  const result = await generateReplan(context, { apiKey: 'test', fixedItemIDs, allowsCalendarEdits,
+  const result = await generateReplan(context, { apiKey: 'test', fixedItemIDs, allowsCalendarEdits, routineSummary,
     fetchImpl: async (_, options) => {
     calls++;
     const body = JSON.parse(options.body);
     assert.equal(body.text.format.name, 'timeline_command');
     assert.equal(body.store, false);
     assert.equal(JSON.parse(body.input).prompt, input.prompt);
+    checkInput?.(body);
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [
       { type: 'output_text', text: JSON.stringify(output) },
     ] }] });
@@ -37,6 +38,27 @@ async function generate(input, output, fixedItemIDs = [], allowsCalendarEdits = 
   assert.equal(calls, 1);
   return result;
 }
+
+test('routine context is optional and forwards only the compact pattern fields', async () => {
+  const pattern = {
+    title: 'Study', dayType: 'weekday', plannedDays: 4, sampledDays: 10, daysSinceLastPlanned: 2,
+    typicalStartMinute: 540, typicalDurationMinutes: 90,
+  };
+  const input = command('Plan the afternoon around my usual routines.');
+  await generate(input, draft(), [], true, {
+    history: [study],
+    patterns: [{ ...pattern, isCompleted: true }, { ...pattern, plannedDays: 15 }],
+  }, body => {
+    assert.deepEqual(JSON.parse(body.input).routineSummary, { patterns: [pattern] });
+    assert.match(body.instructions, /optional defaults/);
+  });
+  for (const summary of [undefined, { patterns: [{ ...pattern, plannedDays: 1 }] }]) {
+    await generate(input, draft(), [], true, summary, body => {
+      assert.equal(Object.hasOwn(JSON.parse(body.input), 'routineSummary'), false);
+      assert.doesNotMatch(body.instructions, /optional defaults/);
+    });
+  }
+});
 
 test('one command extends an active block and shifts only its conflict around a fixed event', async () => {
   const input = command('Give study another hour. Adjust the rest of the day.', [study, groceries, fixedClass, reading]);
@@ -140,11 +162,13 @@ test('a resize cannot be replaced by a same-title addition, while a requested se
 });
 
 test('the separate Replan endpoint gives an empty HTTP response when nothing should change', async t => {
+  const routineSummary = { patterns: [] };
   const server = createPlanningServer({ apiKey: 'test', now: () => now,
     generate: async () => assert.fail('Replan is a separate route'),
     replan: async (context, options) => {
       assert.equal(context.prompt, 'Can penguins fly?');
       assert.deepEqual(options.fixedItemIDs, []);
+      assert.deepEqual(options.routineSummary, routineSummary);
       return null;
     },
   });
@@ -152,7 +176,7 @@ test('the separate Replan endpoint gives an empty HTTP response when nothing sho
   t.after(() => { server.closeAllConnections(); server.close(); });
   const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/replan`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ context: command('Can penguins fly?'), fixedItemIDs: [] }),
+    body: JSON.stringify({ context: command('Can penguins fly?'), fixedItemIDs: [], routineSummary }),
   });
   assert.equal(response.status, 204);
   assert.equal(await response.text(), '');
