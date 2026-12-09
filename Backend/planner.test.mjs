@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPlanningServer } from './server.mjs';
 import { generatePlan, validateContext, validateProposal } from './planner.mjs';
+import { generateCandidate } from './planning-candidate.mjs';
 
 const now = new Date('2026-11-14T09:00:00Z');
 const context = () => ({ day: '2026-11-15', currentDay: '2026-11-14', timeZone: 'Europe/Paris',
@@ -239,6 +240,45 @@ test('clarification can identify a missed block without replacing the original r
   const followup = validateContext({ ...ctx, clarifications: [{ question, answer }] }, now);
   assert.deepEqual(await generatePlan(followup, { apiKey: 'test', fetchImpl: replies.fetchImpl }),
     { ...draft, carryForwardItemIDs: [id] });
+});
+
+test('comparison candidate can carry a missed block forward in one call with the full request', async () => {
+  const id = 'aaaaaaaa-0000-0000-0000-000000000000';
+  const prompt = 'I missed Study. Move it later today.';
+  const clarifications = [{ question: 'What time would you like?', answer: 'Noon' }];
+  const input = { ...context(), day: '2026-11-14', prompt, clarifications, allowsRevisions: true, checksIntent: true,
+    existingItems: [{ ...item(510, 'Study'), id, isCompleted: false }],
+  };
+  const ctx = validateContext(input, now);
+  const moved = { ...proposal({ updates: [{ id, startMinute: 720, durationMinutes: 60 }] }),
+    outcome: 'draft', carryForwardItemIDs: [id] };
+  const { fetchImpl, requests } = mockResponses(moved);
+  assert.deepEqual(await generateCandidate(ctx, { apiKey: 'test', fetchImpl }), moved);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].text.format.name, 'day_plan_candidate');
+  assert.deepEqual(JSON.parse(requests[0].input), ctx);
+
+  const completed = validateContext({ ...input,
+    existingItems: input.existingItems.map(block => ({ ...block, isCompleted: true })),
+  }, now);
+  await assert.rejects(generateCandidate(completed, {
+    apiKey: 'test', fetchImpl: mockResponses(moved).fetchImpl,
+  }), { status: 502 });
+});
+
+test('comparison candidate distinguishes a question from an already satisfied request', async () => {
+  const ctx = validateContext({ ...context(), allowsRevisions: true, checksIntent: true }, now);
+  const noChange = { ...proposal({ summary: 'Study is already at 1 PM.' }),
+    outcome: 'no_change', carryForwardItemIDs: [] };
+  const question = { ...noChange, outcome: 'question', summary: 'Which Study block should I move?' };
+  for (const output of [noChange, question]) {
+    const { fetchImpl } = mockResponses(output);
+    assert.deepEqual(await generateCandidate(ctx, { apiKey: 'test', fetchImpl }), output);
+  }
+  const emptyDraft = { ...noChange, outcome: 'draft' };
+  await assert.rejects(generateCandidate(ctx, {
+    apiKey: 'test', fetchImpl: mockResponses(emptyDraft).fetchImpl,
+  }), { status: 502 });
 });
 
 test('provider refusals, incomplete results, failures and invalid JSON are handled', async () => {

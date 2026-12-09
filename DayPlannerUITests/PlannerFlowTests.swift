@@ -2,6 +2,31 @@ import XCTest
 
 @MainActor
 final class PlannerFlowTests: XCTestCase {
+    #if targetEnvironment(simulator)
+    func testCalendarImportRequestsPermissionAndOffersSettingsAfterDenial() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.resetAuthorizationStatus(for: .calendar)
+        app.launch()
+
+        let importButton = app.buttons["calendar-import"]
+        XCTAssertTrue(importButton.waitForExistence(timeout: 5))
+        importButton.tap()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let prompt = springboard.alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        prompt.buttons.containing(NSPredicate(format: "label BEGINSWITH[c] %@", "Don")).firstMatch.tap()
+
+        let denied = app.alerts["Couldn’t Import Calendar"]
+        XCTAssertTrue(denied.waitForExistence(timeout: 5))
+        XCTAssertTrue(denied.buttons["Open Settings"].exists)
+        denied.buttons["OK"].tap()
+        XCTAssertTrue(importButton.isEnabled)
+    }
+    #endif
+
     func testPlanDaysWithKeyboardAndPagerInDarkMode() throws {
         try exercisePlanner(appearance: "Dark")
     }

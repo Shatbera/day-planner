@@ -33,13 +33,13 @@ PLANNER_API_URL = https:/$()/YOUR-DOMAIN/v1/plan
 
 The `$()` prevents xcconfig from treating `//` as a comment; the resulting Info.plist value is a normal HTTPS URL. This configuration contains no secret. Both app configurations inherit `Config/Planner.xcconfig`, and their explicit Debug/Release plists expand `PLANNER_API_URL` into the `PlannerAPIURL` key. With no hosted URL, the simulator continues to use the local backend and physical-device builds keep the feature hidden.
 
-Build/install the app on the iPhone, or distribute an updated build through TestFlight. Open **Plan my day**, enter the private preview access code once, and tap **Save access**. The code is saved in this device's Keychain and is sent only to its configured backend. It is not included in the app bundle or synced to another device. The OpenAI API key never enters the iPhone app.
+The owner's iPhone already has preview access saved from the earlier code-entry build. Install the updated app over that installation to retain its Keychain item. To exercise the hidden **Plan my day** flow from Xcode, set `DAY_PLANNER_ENABLE_AI_PLANNER=1` in the Debug scheme’s Run environment. The sheet uses the saved preview credential for requests to its configured backend. The credential is not included in the app bundle or synced to another device. The OpenAI API key never enters the iPhone app.
 
-An access code can be revoked by changing `PLANNER_ACCESS_TOKEN` in Railway and redeploying; then update the code on the device. Expanding **Private preview access** lets the tester replace the stored code.
+Revoke access by changing `PLANNER_ACCESS_TOKEN` in Railway and redeploying. The device must then be provisioned again through development tooling; the current UI cannot replace credentials or configure a new device. Before public distribution, implement automatic onboarding and individual access controls. Reusing this owner's saved Keychain item does not implement public App Store authentication.
 
 ## Verification
 
-`node --test Backend/planner.test.mjs` includes unauthenticated/incorrect-token rejection before generation, alongside the scheduling and HTTP tests. The native service tests cover per-endpoint Keychain storage, replacement/removal, rejecting OpenAI keys in the preview field, and authenticated request headers. Run Keychain tests in a signed simulator build; unsigned test hosts lack the required Keychain entitlement.
+`node --test Backend/planner.test.mjs` includes unauthenticated/incorrect-token rejection before generation, alongside the scheduling and HTTP tests. The native service tests cover per-endpoint Keychain storage, replacement/removal, rejecting OpenAI keys as preview credentials, and authenticated request headers. Run Keychain tests in a signed simulator build; unsigned test hosts lack the required Keychain entitlement.
 
 After deploying, `node --env-file=.env.local Backend/hosted-smoke.mjs https://YOUR-DOMAIN` makes one small synthetic request and checks that the returned plan includes the fixed class and both flexible tasks, preserves the evening, and succeeds through private preview authentication. Inspect the built app's `PlannerAPIURL` before installing; a build-setting declaration alone does not guarantee custom Info.plist keys are included.
 

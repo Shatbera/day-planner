@@ -6,32 +6,39 @@ struct TimelineItemView: View {
     var displayedStart: Date? = nil
     let onSelect: () -> Void
     let onToggleCompletion: () -> Void
+    var isReadOnly = false
 
     private var isCompact: Bool { item.durationMinutes <= 30 }
-    private var showsCompletionButton: Bool { item.durationMinutes >= 30 }
+    private var showsCompletionButton: Bool { !isReadOnly && item.durationMinutes >= 30 }
 
     var body: some View {
+        if isReadOnly {
+            block
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilitySummary)
+        } else {
+            block
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(named: item.isCompleted ? "Mark incomplete" : "Mark complete", onToggleCompletion)
+                .accessibilityHint("Tap to edit. Hold and drag to change the time.")
+        }
+    }
+
+    private var block: some View {
         HStack(spacing: 4) {
             if showsCompletionButton {
                 CompletionButton(item: item, expandsVertically: true, action: onToggleCompletion)
             }
 
-            Button(action: onSelect) {
-                Group {
-                    if isCompact {
-                        title
-                    } else {
-                        VStack(alignment: .leading, spacing: 3) {
-                            title
-                            timeText
-                        }
-                    }
+            if isReadOnly {
+                label
+            } else {
+                Button(action: onSelect) {
+                    label
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibilitySummary)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(accessibilitySummary)
         }
         .padding(.leading, showsCompletionButton ? 2 : 12)
         .padding(.trailing, 12)
@@ -55,9 +62,15 @@ struct TimelineItemView: View {
         }
         .contentShape(Rectangle())
         .fontDesign(.rounded)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: item.isCompleted ? "Mark incomplete" : "Mark complete", onToggleCompletion)
-        .accessibilityHint("Tap to edit. Hold and drag to change the time.")
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            title
+            if !isCompact { timeText }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var title: some View {

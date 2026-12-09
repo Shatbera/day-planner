@@ -6,14 +6,6 @@ struct AIPlanningService: Sendable {
 
     var requiresPreviewAccess: Bool { endpoint.scheme == "https" }
 
-    func hasPreviewAccess() throws -> Bool {
-        try PlannerAccessStore().token(for: endpoint) != nil
-    }
-
-    func savePreviewAccess(_ token: String) throws {
-        try PlannerAccessStore().save(token, for: endpoint)
-    }
-
     static var configured: AIPlanningService? {
         #if DEBUG
         if let value = ProcessInfo.processInfo.environment["DAY_PLANNER_API_URL"], let url = URL(string: value) {
@@ -50,14 +42,14 @@ struct AIPlanningService: Sendable {
             guard http.statusCode == 200 else {
                 // Never display arbitrary provider/network response bodies in the UI.
                 switch http.statusCode {
-                case 401: throw AIPlanningError.server("Enter or update your preview access code to use planning on this device.")
+                case 401: throw AIPlanningError.server("Planning access needs to be refreshed for this preview.")
                 case 429: throw AIPlanningError.server("Planning is busy. Please try again in a minute.")
                 case 422: throw AIPlanningError.server("Try a clearer request with your tasks and fixed times.")
                 default: throw AIPlanningError.unavailable
                 }
             }
             let draft = try JSONDecoder().decode(AIPlanDraft.self, from: data)
-            guard draft.items.count <= AIPlanRules.maximumItems, draft.summary.count <= 2000 else {
+            guard draft.changeCount <= AIPlanRules.maximumItems, draft.summary.count <= 2000 else {
                 throw AIPlanningError.invalidProposal
             }
             return draft

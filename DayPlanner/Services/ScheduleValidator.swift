@@ -9,7 +9,7 @@ enum ScheduleValidator {
         on day: Date,
         calendar: Calendar = .current
     ) throws {
-        guard durationOptions.contains(durationMinutes) else { throw PlannerError.invalidDuration }
+        guard durationMinutes > 0 else { throw PlannerError.invalidDuration }
         guard let dayInterval = calendar.dateInterval(of: .day, for: day),
               dayInterval.contains(start) else { throw PlannerError.invalidTime }
         guard let end = calendar.date(byAdding: .minute, value: durationMinutes, to: start),

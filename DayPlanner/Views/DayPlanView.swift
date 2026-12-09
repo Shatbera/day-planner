@@ -2,24 +2,46 @@ import SwiftData
 import SwiftUI
 
 struct DayPlanView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let day: PlannerDay
     let date: Date
     let now: Date
     let store: PlannerStore
+    let calendarImport: CalendarImportPresentation?
+    let onCommand: ((Bool) -> Void)?
     let onPlan: () -> Void
+    let reviewSession: AIPlanSession?
+    let referenceDate: Date?
+    private var isReviewing: Bool { reviewSession != nil }
+    private var editingTime: Date { referenceDate ?? .now }
+    private var displayedDay: PlannerDay? {
+        if !isReviewing { return day }
+        return PlannerDay.allCases.first {
+            Calendar.current.isDate(date, inSameDayAs: $0.date(relativeTo: now))
+        }
+    }
 
     @Query private var items: [PlannerItem]
     @State private var editorDestination: EditorDestination?
     @State private var showsCreationPreview = false
     @State private var errorMessage = ""
     @State private var isShowingError = false
+    @State private var showsCalendarConflicts = false
+    @State private var calendarBlockToShow: UUID?
 
-    init(day: PlannerDay, date: Date, now: Date, store: PlannerStore, onPlan: @escaping () -> Void = {}) {
+    init(day: PlannerDay, date: Date, now: Date, store: PlannerStore, calendarImport: CalendarImportPresentation? = nil,
+         reviewSession: AIPlanSession? = nil, referenceDate: Date? = nil, onCommand: ((Bool) -> Void)? = nil,
+         onPlan: @escaping () -> Void = {}) {
         self.day = day
         self.date = date
         self.now = now
         self.store = store
+        self.calendarImport = calendarImport
+        self.onCommand = onCommand
         self.onPlan = onPlan
+        self.reviewSession = reviewSession
+        self.referenceDate = referenceDate
         let start = Calendar.current.startOfDay(for: date)
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
         var descriptor = FetchDescriptor<PlannerItem>(
@@ -31,15 +53,26 @@ struct DayPlanView: View {
     }
 
     var body: some View {
-        let scheduledItems = items.filter { $0.scheduledStart != nil }.sorted {
+        let blocks = reviewSession?.previewBlocks ?? []
+        let replacedIDs = Set(blocks.compactMap { block -> UUID? in
+            if case .addition = block.change { return nil }
+            return block.id
+        })
+        let visibleItems = items.filter { !replacedIDs.contains($0.id) }
+        let scheduledItems = visibleItems.filter { $0.scheduledStart != nil }.sorted {
             ($0.scheduledStart ?? .distantFuture) < ($1.scheduledStart ?? .distantFuture)
         }
-        let unscheduledItems = items.filter { $0.scheduledStart == nil }.sorted {
+        let unscheduledItems = visibleItems.filter { $0.scheduledStart == nil }.sorted {
             if $0.isCompleted != $1.isCompleted { return !$0.isCompleted }
             if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
             return $0.id.uuidString < $1.id.uuidString
         }
-        let current = day == .today ? ScheduleValidator.currentItem(at: now, among: scheduledItems) : nil
+        let isToday = displayedDay == .today
+        let current = isToday ? ScheduleValidator.currentItem(at: now, among: scheduledItems) : nil
+        let suggestions = blocks.filter { !$0.isRemoval }
+        let removals = blocks.filter(\.isRemoval).sorted {
+            ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture)
+        }
 
         GeometryReader { viewport in
             ScrollViewReader { proxy in
@@ -47,19 +80,32 @@ struct DayPlanView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         pageHeading
 
+                        if !removals.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Will be removed")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(PlannerTheme.secondaryText)
+                                    .accessibilityAddTraits(.isHeader)
+                                ForEach(removals) { block in
+                                    TimelineSuggestionView(block: block, onSelect: { openSuggestion(block) })
+                                }
+                            }
+                        }
+
                         if let current {
                             NowCard(
                                 item: current,
                                 now: now,
                                 onComplete: { toggleCompletion(current) },
-                                onOpen: { editorDestination = .edit(current) }
+                                onOpen: { editorDestination = .edit(current) },
+                                isReadOnly: isReviewing
                             )
                         }
 
                         DayTimelineView(
                             date: date,
                             items: scheduledItems,
-                            referenceDate: day == .today ? now : nil,
+                            referenceDate: isToday ? now : nil,
                             pendingStart: showsCreationPreview ? editorDestination?.creationStart : nil,
                             onSelect: { editorDestination = .edit($0) },
                             onToggleCompletion: { toggleCompletion($0, animation: nil) },
@@ -75,7 +121,13 @@ struct DayPlanView: View {
                                 showsCreationPreview = true
                                 editorDestination = .new(day: date, start: $0)
                             },
-                            onMove: reschedule
+                            onMove: reschedule,
+                            suggestions: suggestions.filter { $0.start != nil },
+                            isReadOnly: isReviewing,
+                            onEditSuggestion: openSuggestion,
+                            onMoveSuggestion: moveSuggestion,
+                            calendarConflictCount: calendarImport?.conflictResult?.conflicts.count ?? 0,
+                            onOpenCalendarConflicts: { showsCalendarConflicts = true }
                         )
                         .id("timeline")
                         .modifier(
@@ -91,21 +143,29 @@ struct DayPlanView: View {
                         )
 
                         UnscheduledSection(
-                            title: day.unscheduledTitle,
+                            title: displayedDay?.unscheduledTitle ?? "Unscheduled",
                             items: unscheduledItems,
                             onSelect: { editorDestination = .edit($0) },
-                            onToggleCompletion: { toggleCompletion($0) }
+                            onToggleCompletion: { toggleCompletion($0) },
+                            suggestions: suggestions.filter { $0.start == nil },
+                            isReadOnly: isReviewing,
+                            onEditSuggestion: openSuggestion
                         )
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, 16)
-                    .padding(.bottom, 80)
+                    .padding(.bottom, isReviewing ? 20 : 80)
                     .coordinateSpace(name: "day-content")
                 }
                 .coordinateSpace(name: "day-scroll")
                 .scrollDismissesKeyboard(.interactively)
                 .scrollIndicators(.hidden)
                 .background(PlannerTheme.background)
+                .sheet(isPresented: $showsCalendarConflicts, onDismiss: {
+                    showCalendarBlock(in: scheduledItems, using: proxy)
+                }) {
+                    calendarConflictsSheet(scheduledItems: scheduledItems)
+                }
             }
         }
         .sheet(item: $editorDestination, onDismiss: clearCreationPreview) { destination in
@@ -116,6 +176,21 @@ struct DayPlanView: View {
                 case .new(let day, let start):
                     ItemEditorSheet(day: day, scheduledStart: start, store: store,
                                     onWillDismiss: clearCreationPreview)
+                case .suggestion(let block):
+                    if let reviewSession {
+                        let proposal = reviewSession.proposal
+                        let canUnschedule = proposal?.carryForwardItemIDs.contains(block.id) != true
+                            && proposal?.calendarEditItemIDs.contains(block.id) != true
+                        AIPlanItemEditor(block: block, day: date, now: editingTime,
+                                         canUnschedule: canUnschedule,
+                                         onSave: { draft in
+                            let start = try draft.scheduledStart(on: date)
+                            try reviewSession.editSuggestion(block.id, title: draft.title, start: start,
+                                                             durationMinutes: draft.durationMinutes, store: store, now: editingTime)
+                        }, onRemove: {
+                            try reviewSession.removeSuggestion(block.id, store: store, now: editingTime)
+                        })
+                    }
                 }
             }
             .presentationDetents([.large])
@@ -130,17 +205,7 @@ struct DayPlanView: View {
 
     private var pageHeading: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    dayTitle.fixedSize()
-                    Spacer(minLength: 8)
-                    planButton.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    dayTitle
-                    planButton
-                }
-            }
+            dayTitle
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     dateLabel.fixedSize()
@@ -152,12 +217,63 @@ struct DayPlanView: View {
                     dailySummary
                 }
             }
+            if !isReviewing {
+                dayActions
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var dayActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                calendarImportButton.fixedSize()
+                planButton.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: items.isEmpty ? 8 : 0) {
+                calendarImportButton
+                planButton
+            }
+        }
+    }
+
+    @ViewBuilder private func calendarConflictsSheet(scheduledItems: [PlannerItem]) -> some View {
+        if let calendarImport, let result = calendarImport.conflictResult {
+            CalendarImportConflictsSheet(
+                conflicts: result.conflicts,
+                scheduledItems: scheduledItems,
+                onShowBlock: { calendarBlockToShow = $0 },
+                onClearNotice: calendarImport.onDismiss
+            )
+        }
+    }
+
+    private func showCalendarBlock(in scheduledItems: [PlannerItem], using proxy: ScrollViewProxy) {
+        defer { calendarBlockToShow = nil }
+        guard let id = calendarBlockToShow,
+              let start = scheduledItems.first(where: { $0.id == id })?.scheduledStart else { return }
+        let hour = Calendar.current.component(.hour, from: start)
+        withAnimation(reduceMotion ? nil : .snappy) {
+            proxy.scrollTo(TimelineGeometry.hourAnchor(hour), anchor: .top)
+        }
+    }
+
+    @ViewBuilder private var calendarImportButton: some View {
+        if let calendarImport {
+            let hasEvents = store.hasImportableCalendarEvents(calendarImport.events, among: items, on: date)
+            dayActionButton(
+                calendarImport.isImporting ? "Importing…" : "Import from Calendar",
+                systemImage: "calendar",
+                isBordered: hasEvents,
+                action: calendarImport.onImport
+            )
+            .accessibilityValue(hasEvents ? "Events available to import" : "")
+            .accessibilityIdentifier("calendar-import")
+        }
+    }
+
     private var dayTitle: some View {
-        Text(day.title)
+        Text(displayedDay?.title ?? "Review plan")
             .font(.largeTitle.bold())
             .foregroundStyle(PlannerTheme.ink)
             .accessibilityAddTraits(.isHeader)
@@ -165,12 +281,49 @@ struct DayPlanView: View {
     }
 
     @ViewBuilder private var planButton: some View {
-        if AIPlanningService.configured != nil {
+        if Self.isAIPlannerEnabled, AIPlanningService.configured != nil {
             Button("Plan my day", systemImage: "sparkles", action: onPlan)
                 .font(.subheadline.weight(.semibold))
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("plan-day")
+        } else if let onCommand {
+            dayActionButton(items.isEmpty ? "Plan my day" : "Replan", systemImage: "sparkles",
+                            isBordered: items.isEmpty) {
+                onCommand(!items.isEmpty)
+            }
+            .accessibilityIdentifier("plan-command")
         }
+    }
+
+    @ViewBuilder private func dayActionButton(
+        _ title: LocalizedStringKey,
+        systemImage: String,
+        isBordered: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let button = Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: isBordered ? nil : 44)
+                .contentShape(Rectangle())
+        }
+
+        if isBordered {
+            button.buttonStyle(.bordered)
+        } else {
+            button
+                .buttonStyle(.borderless)
+                .tint(PlannerTheme.secondaryText)
+        }
+    }
+
+    private static var isAIPlannerEnabled: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DAY_PLANNER_ENABLE_AI_PLANNER"] == "1" {
+            return true
+        }
+        #endif
+        return false
     }
 
     private var dateLabel: some View {
@@ -182,8 +335,8 @@ struct DayPlanView: View {
 
     @ViewBuilder
     private var dailySummary: some View {
-        if !items.isEmpty {
-            Text(day == .today
+        if !isReviewing && !items.isEmpty {
+            Text(displayedDay == .today
                  ? "\(items.filter(\.isCompleted).count) of \(items.count) done"
                  : "\(items.count) planned")
                 .font(.footnote.weight(.semibold))
@@ -210,6 +363,20 @@ struct DayPlanView: View {
         }
     }
 
+    private func openSuggestion(_ block: AIPlanPreviewBlock) {
+        editorDestination = .suggestion(block)
+    }
+
+    private func moveSuggestion(_ block: AIPlanPreviewBlock, to start: Date) {
+        do {
+            try reviewSession?.editSuggestion(block.id, title: block.title, start: start,
+                                              durationMinutes: block.durationMinutes, store: store, now: editingTime)
+        } catch {
+            errorMessage = error.localizedDescription
+            isShowingError = true
+        }
+    }
+
     private func clearCreationPreview() {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
@@ -219,6 +386,7 @@ struct DayPlanView: View {
     private enum EditorDestination: Identifiable {
         case edit(PlannerItem)
         case new(day: Date, start: Date)
+        case suggestion(AIPlanPreviewBlock)
 
         var creationStart: Date? {
             guard case .new(_, let start) = self else { return nil }
@@ -229,6 +397,7 @@ struct DayPlanView: View {
             switch self {
             case .edit(let item): "edit-\(item.id)"
             case .new(let day, let start): "new-\(day.timeIntervalSince1970)-\(start.timeIntervalSince1970)"
+            case .suggestion(let block): "suggestion-\(block.id)"
             }
         }
     }

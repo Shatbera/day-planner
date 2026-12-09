@@ -10,6 +10,12 @@ struct DayTimelineView: View {
     let onJumpToNow: () -> Void
     let onCreate: (Date) -> Void
     let onMove: (PlannerItem, Date) -> Void
+    var suggestions: [AIPlanPreviewBlock] = []
+    var isReadOnly = false
+    var onEditSuggestion: (AIPlanPreviewBlock) -> Void = { _ in }
+    var onMoveSuggestion: (AIPlanPreviewBlock, Date) -> Void = { _, _ in }
+    var calendarConflictCount = 0
+    var onOpenCalendarConflicts: () -> Void = {}
 
     @State private var previewStart: Date?
     @State private var movePreview: MovePreview?
@@ -19,24 +25,12 @@ struct DayTimelineView: View {
     private let topInset: CGFloat = 8
 
     var body: some View {
-        let geometry = TimelineGeometry(items: items, referenceDate: referenceDate, hourHeight: hourHeight)
+        let geometry = TimelineGeometry(items: items,
+                                        additionalIntervals: suggestions.compactMap(\.interval),
+                                        referenceDate: referenceDate, hourHeight: hourHeight)
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("Timeline")
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(PlannerTheme.ink)
-
-                ItemCountBadge(count: items.count)
-                    .accessibilityIdentifier("timeline-count")
-
-                Spacer()
-
-                if referenceDate != nil {
-                    Button("Now", systemImage: "arrow.down.to.line", action: onJumpToNow)
-                        .font(.subheadline)
-                }
-            }
+            heading
 
             ZStack(alignment: .topLeading) {
                 hourGrid(geometry)
@@ -45,56 +39,59 @@ struct DayTimelineView: View {
                 GeometryReader { proxy in
                     let canvasWidth = max(0, proxy.size.width - labelWidth - 8)
 
-                    TimelineLongPressArea(
-                        onChanged: { point in
-                            previewStart = point.flatMap { proposedStart(at: $0, geometry: geometry) }
-                        },
-                        onEnded: { point in
-                            if let start = proposedStart(at: point, geometry: geometry) {
-                                onCreate(start)
+                    if !isReadOnly {
+                        TimelineLongPressArea(
+                            onChanged: { point in
+                                previewStart = point.flatMap { proposedStart(at: $0, geometry: geometry) }
+                            },
+                            onEnded: { point in
+                                if let start = proposedStart(at: point, geometry: geometry) {
+                                    onCreate(start)
+                                }
                             }
-                        }
-                    )
-                    .frame(width: canvasWidth, height: geometry.totalHeight)
-                    .offset(x: labelWidth + 8, y: topInset)
-                    .accessibilityHidden(true)
+                        )
+                        .frame(width: canvasWidth, height: geometry.totalHeight)
+                        .offset(x: labelWidth + 8, y: topInset)
+                        .accessibilityHidden(true)
+                    }
 
                     ForEach(items) { item in
                         if let start = item.scheduledStart {
-                            TimelineBlockDragArea(
-                                canvasBottom: geometry.totalHeight - geometry.yPosition(for: start),
-                                onChanged: { updateMove(item, translation: $0, geometry: geometry) },
-                                onEnded: { finishMove(item, translation: $0, geometry: geometry) },
-                                onCancelled: { movePreview = nil }
-                            ) {
-                                TimelineItemView(
-                                    item: item,
-                                    onSelect: { onSelect(item) },
-                                    onToggleCompletion: { onToggleCompletion(item) }
-                                )
-                                .opacity(movePreview?.itemID == item.id ? 0.2 : 1)
-                            }
-                            .frame(
-                                width: canvasWidth,
-                                height: geometry.height(for: item.durationMinutes) - 2
-                            )
-                            .offset(
-                                x: labelWidth + 8,
-                                y: geometry.yPosition(for: start) + topInset + 1
-                            )
-                            .zIndex(2)
+                            savedBlock(item, start: start, geometry: geometry)
+                                .frame(width: canvasWidth, height: geometry.height(for: item.durationMinutes) - 2)
+                                .offset(x: labelWidth + 8, y: geometry.yPosition(for: start) + topInset + 1)
+                                .zIndex(2)
                         }
                     }
 
-                    if let previewStart = previewStart ?? pendingStart {
+                    ForEach(suggestions) { block in
+                        if let start = block.start {
+                            suggestedBlock(block, start: start, geometry: geometry)
+                                .frame(width: canvasWidth, height: geometry.height(for: block.durationMinutes) - 2)
+                                .offset(x: labelWidth + 8, y: geometry.yPosition(for: start) + topInset + 1)
+                                .zIndex(1)
+                        }
+                    }
+
+                    if !isReadOnly, let previewStart = previewStart ?? pendingStart {
                         selectionPreview(start: previewStart, geometry: geometry, width: canvasWidth)
                             .transition(.identity)
                             .zIndex(3)
                     }
 
-                    if let movePreview, let item = items.first(where: { $0.id == movePreview.itemID }) {
-                        movingBlock(item, preview: movePreview, geometry: geometry, width: canvasWidth)
-                            .zIndex(5)
+                    if let movePreview {
+                        if let item = items.first(where: { $0.id == movePreview.itemID }) {
+                            movingBlock(preview: movePreview, duration: item.durationMinutes,
+                                        geometry: geometry, width: canvasWidth) {
+                                TimelineItemView(item: item, displayedStart: movePreview.start,
+                                                 onSelect: {}, onToggleCompletion: {})
+                            }.zIndex(5)
+                        } else if let block = suggestions.first(where: { $0.id == movePreview.itemID }) {
+                            movingBlock(preview: movePreview, duration: block.durationMinutes,
+                                        geometry: geometry, width: canvasWidth) {
+                                TimelineSuggestionView(block: block, displayedStart: movePreview.start)
+                            }.zIndex(5)
+                        }
                     }
 
                     if let referenceDate, geometry.contains(referenceDate) {
@@ -111,16 +108,111 @@ struct DayTimelineView: View {
             old == nil && new != nil
         }
         .sensoryFeedback(.error, trigger: rejectedMove)
+        .onChange(of: isReadOnly) {
+            movePreview = nil
+            previewStart = nil
+        }
         .onDisappear {
             movePreview = nil
             previewStart = nil
         }
     }
 
-    private func movingBlock(_ item: PlannerItem, preview: MovePreview,
-                             geometry: TimelineGeometry, width: CGFloat) -> some View {
-        TimelineItemView(item: item, displayedStart: preview.start, onSelect: {}, onToggleCompletion: {})
-            .frame(width: width, height: geometry.height(for: item.durationMinutes) - 2)
+    private var heading: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                timelineTitle.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                calendarConflictButton.fixedSize(horizontal: true, vertical: false)
+                nowButton.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    timelineTitle
+                    Spacer(minLength: 0)
+                    nowButton
+                }
+                calendarConflictButton
+            }
+        }
+    }
+
+    private var timelineTitle: some View {
+        HStack(spacing: 8) {
+            Text("Timeline")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(PlannerTheme.ink)
+
+            if !isReadOnly {
+                ItemCountBadge(count: items.count)
+                    .accessibilityIdentifier("timeline-count")
+            }
+        }
+    }
+
+    @ViewBuilder private var nowButton: some View {
+        if referenceDate != nil && !isReadOnly {
+            Button("Now", systemImage: "arrow.down.to.line", action: onJumpToNow)
+                .font(.subheadline)
+        }
+    }
+
+    @ViewBuilder private var calendarConflictButton: some View {
+        if calendarConflictCount > 0 && !isReadOnly {
+            CalendarImportConflictButton(count: calendarConflictCount, onOpen: onOpenCalendarConflicts)
+        }
+    }
+
+    @ViewBuilder
+    private func savedBlock(_ item: PlannerItem, start: Date, geometry: TimelineGeometry) -> some View {
+        let block = TimelineItemView(
+            item: item, onSelect: { onSelect(item) }, onToggleCompletion: { onToggleCompletion(item) },
+            isReadOnly: isReadOnly
+        )
+        if isReadOnly {
+            block
+        } else {
+            draggable(id: item.id, start: start, duration: item.durationMinutes, geometry: geometry,
+                      onDrop: { onMove(item, $0) }) {
+                block
+            }
+        }
+    }
+
+    private func suggestedBlock(_ block: AIPlanPreviewBlock, start: Date, geometry: TimelineGeometry) -> some View {
+        draggable(id: block.id, start: start, duration: block.durationMinutes, geometry: geometry,
+                  protectPast: true, onDrop: { onMoveSuggestion(block, $0) }) {
+            TimelineSuggestionView(block: block, onSelect: { onEditSuggestion(block) })
+        }
+    }
+
+    private func draggable<Content: View>(id: UUID, start: Date, duration: Int, geometry: TimelineGeometry,
+                                          protectPast: Bool = false, onDrop: @escaping (Date) -> Void,
+                                          @ViewBuilder content: @escaping () -> Content) -> some View {
+        TimelineBlockDragArea(
+            canvasBottom: geometry.totalHeight - geometry.yPosition(for: start),
+            onChanged: { updateMove(id: id, original: start, duration: duration, translation: $0,
+                                    geometry: geometry, protectPast: protectPast) },
+            onEnded: { translation in
+                updateMove(id: id, original: start, duration: duration, translation: translation,
+                           geometry: geometry, protectPast: protectPast)
+                let preview = movePreview
+                movePreview = nil
+                guard let preview, preview.isValid, let target = preview.start else {
+                    rejectedMove.toggle()
+                    return
+                }
+                if target != start { onDrop(target) }
+            }, onCancelled: { movePreview = nil }
+        ) {
+            content().opacity(movePreview?.itemID == id ? 0.2 : 1)
+        }
+    }
+
+    private func movingBlock<Content: View>(preview: MovePreview, duration: Int, geometry: TimelineGeometry,
+                                           width: CGFloat, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .frame(width: width, height: geometry.height(for: duration) - 2)
             .overlay {
                 RoundedRectangle(cornerRadius: 13)
                     .strokeBorder(preview.isValid ? PlannerTheme.accent : .red, lineWidth: 2)
@@ -144,36 +236,27 @@ struct DayTimelineView: View {
             .accessibilityHidden(true)
     }
 
-    private func updateMove(_ item: PlannerItem, translation: CGFloat, geometry: TimelineGeometry) {
-        guard let original = item.scheduledStart else { return }
-        let start = geometry.movedStart(from: original, by: translation,
-                                        durationMinutes: item.durationMinutes, on: date)
-        let isValid: Bool
-        if let start {
-            isValid = (try? ScheduleValidator.validatePlacement(
-                start: start, durationMinutes: item.durationMinutes, on: date,
-                excluding: item.id, among: items
-            )) != nil
-        } else {
-            isValid = false
-        }
+    private func updateMove(id: UUID, original: Date, duration: Int, translation: CGFloat,
+                            geometry: TimelineGeometry, protectPast: Bool) {
+        let start = geometry.movedStart(from: original, by: translation, durationMinutes: duration, on: date)
+        let isValid = start.map { canPlace(at: $0, duration: duration, excluding: id, protectPast: protectPast) } ?? false
         let y = start.map(geometry.yPosition) ?? min(
-            max(0, geometry.totalHeight - geometry.height(for: item.durationMinutes)),
+            max(0, geometry.totalHeight - geometry.height(for: duration)),
             max(0, geometry.yPosition(for: original) + translation)
         )
-        let preview = MovePreview(itemID: item.id, start: start, y: y, isValid: isValid)
+        let preview = MovePreview(itemID: id, start: start, y: y, isValid: isValid)
         if movePreview != preview { movePreview = preview }
     }
 
-    private func finishMove(_ item: PlannerItem, translation: CGFloat, geometry: TimelineGeometry) {
-        updateMove(item, translation: translation, geometry: geometry)
-        let preview = movePreview
-        movePreview = nil
-        guard let preview, preview.isValid, let start = preview.start else {
-            rejectedMove.toggle()
-            return
+    private func canPlace(at start: Date, duration: Int, excluding id: UUID, protectPast: Bool) -> Bool {
+        if protectPast, let referenceDate, start < referenceDate { return false }
+        guard (try? ScheduleValidator.validatePlacement(start: start, durationMinutes: duration, on: date,
+                                                         excluding: id, among: items)) != nil,
+              let end = Calendar.current.date(byAdding: .minute, value: duration, to: start) else { return false }
+        return !suggestions.contains { block in
+            guard block.id != id, let interval = block.interval else { return false }
+            return interval.start < end && start < interval.end
         }
-        if start != item.scheduledStart { onMove(item, start) }
     }
 
     private struct MovePreview: Equatable {

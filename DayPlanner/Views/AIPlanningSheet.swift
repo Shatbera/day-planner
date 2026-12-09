@@ -1,140 +1,117 @@
 import SwiftUI
 
+// Generation is cancellable sheet work. Only a successful draft is handed to the main planner.
 struct AIPlanningSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var session: AIPlanSession
-    @State private var editingItem: AIPlanItem?
-    @State private var previewCode = ""
-    @State private var hasPreviewAccess = false
-    @State private var showsPreviewAccess = true
     @FocusState private var isPromptFocused: Bool
     let store: PlannerStore
     let service: AIPlanningService
     let referenceDate: Date?
+    let onPreview: (AIPlanSession) -> Void
 
-    init(day: Date, store: PlannerStore, service: AIPlanningService, referenceDate: Date? = nil) {
-        _session = State(initialValue: AIPlanSession(day: day))
+    init(session: AIPlanSession, store: PlannerStore, service: AIPlanningService,
+         referenceDate: Date? = nil, onPreview: @escaping (AIPlanSession) -> Void) {
+        _session = State(initialValue: session)
         self.store = store
         self.service = service
         self.referenceDate = referenceDate
+        self.onPreview = onPreview
     }
 
     var body: some View {
         @Bindable var session = session
         NavigationStack {
-            Form {
-                if service.requiresPreviewAccess {
-                    Section {
-                        DisclosureGroup("Private preview access", isExpanded: $showsPreviewAccess) {
-                            SecureField("Preview access code", text: $previewCode)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .accessibilityIdentifier("ai-preview-code")
-                            Button("Save access") {
-                                do {
-                                    try service.savePreviewAccess(previewCode)
-                                    hasPreviewAccess = true
-                                    previewCode = ""
-                                    showsPreviewAccess = false
-                                    session.errorMessage = nil
-                                    isPromptFocused = true
-                                } catch { session.errorMessage = error.localizedDescription }
-                            }
-                            .disabled(previewCode.isEmpty)
-                            if hasPreviewAccess { Text("Access is saved on this device.").foregroundStyle(.secondary) }
-                        }
-                    } footer: {
-                        Text("Use your private preview code. Your OpenAI API key stays on the server.")
-                    }
-                }
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
                     Text(session.day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                        .font(.headline)
+                        .font(.subheadline)
+                        .foregroundStyle(PlannerTheme.secondaryText)
                         .accessibilityIdentifier("ai-selected-date")
-                    Text("Describe your tasks, fixed commitments, and time you want to keep free.")
-                        .foregroundStyle(.secondary)
-                    TextField("Class 2–4 PM, one hour of Python, groceries…", text: $session.prompt, axis: .vertical)
-                        .lineLimit(4...8)
+
+                    if let clarification = session.clarificationMessage {
+                        Text(clarification)
+                            .foregroundStyle(PlannerTheme.ink)
+                            .accessibilityIdentifier("ai-clarification")
+                    }
+                    let isAnswering = session.clarificationMessage != nil
+                    let placeholder = session.isAdjusting ? "What would you like to change?" : "What would you like to plan or change?"
+                    TextField(isAnswering ? "Your answer…" : placeholder,
+                              text: isAnswering ? $session.clarificationAnswer : $session.prompt, axis: .vertical)
+                        .lineLimit(3...6)
+                        .foregroundStyle(PlannerTheme.ink)
                         .focused($isPromptFocused)
+                        .accessibilityLabel(isAnswering ? "Your answer" : (session.isAdjusting ? "Your adjustment" : "Your day"))
                         .accessibilityIdentifier("ai-prompt")
                         .disabled(session.isGenerating)
-                    if session.prompt.count > 4000 {
-                        Text("Keep your request under 4,000 characters.").foregroundStyle(.red)
+                        .padding(14)
+                        .background(PlannerTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(PlannerTheme.separator, lineWidth: 1)
+                        }
+
+                    if session.requestLength > session.requestLimit {
+                        Text("Keep your request within \(session.requestLimit) characters.")
+                            .font(.footnote).foregroundStyle(.red)
                     }
+
+                    if let notice = session.noticeMessage {
+                        Text(notice).font(.footnote).foregroundStyle(PlannerTheme.secondaryText)
+                            .accessibilityIdentifier("ai-notice")
+                    }
+
+                    if let error = session.errorMessage {
+                        Text(error).font(.footnote).foregroundStyle(.red)
+                            .accessibilityIdentifier("ai-error")
+                    }
+
                     Button {
                         isPromptFocused = false
                         session.requestGeneration()
                     } label: {
-                        HStack {
-                            Label(session.proposal == nil ? "Suggest a plan" : "Generate again", systemImage: "sparkles")
-                            Spacer()
+                        HStack(spacing: 8) {
                             if session.isGenerating { ProgressView() }
+                            Text(buttonTitle(isAnswering: isAnswering))
                         }
+                        .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(!session.canGenerate)
                     .accessibilityIdentifier("ai-generate")
-                    .disabled(session.isGenerating || session.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                              || session.prompt.count > 4000 || (service.requiresPreviewAccess && !hasPreviewAccess))
-                } header: {
-                    Text("What’s on your day?")
-                } footer: {
-                    Text("Your request and this day’s items are sent to OpenAI to suggest a plan. Review it before applying. Existing items stay in place.")
-                }
 
-                if let error = session.errorMessage {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.circle")
-                            .foregroundStyle(.red)
-                            .accessibilityIdentifier("ai-error")
-                    }
+                    Text(session.isAdjusting
+                         ? "Your request, draft, and both days’ items are sent to OpenAI."
+                         : "Your request and both days’ items are sent to OpenAI.")
+                        .font(.caption).foregroundStyle(PlannerTheme.secondaryText)
                 }
-
-                if session.proposal != nil {
-                    if session.requestChanged {
-                        Text("Your request has changed. Generate again to update the proposal.")
-                            .foregroundStyle(.secondary)
-                    }
-                    AIPlanReview(session: session) { editingItem = $0 }
-                        .disabled(session.isGenerating)
-                }
+                .padding(20)
             }
-            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background(PlannerTheme.background)
-            .navigationTitle("Plan my day")
+            .navigationTitle(session.isAdjusting ? "Adjust plan" : "Plan my day")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply plan") {
-                        isPromptFocused = false
-                        if session.apply(store: store, now: referenceDate ?? .now) { dismiss() }
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(session.isGenerating || session.proposal?.items.isEmpty != false || session.requestChanged)
-                    .accessibilityIdentifier("ai-apply")
-                }
-            }
-            .task {
-                guard service.requiresPreviewAccess else {
-                    isPromptFocused = true
-                    return
-                }
-                do { hasPreviewAccess = try service.hasPreviewAccess() }
-                catch { session.errorMessage = error.localizedDescription }
-                showsPreviewAccess = !hasPreviewAccess
-                isPromptFocused = !service.requiresPreviewAccess || hasPreviewAccess
             }
             .task(id: session.generationID) {
-                await session.generate(using: service, store: store, now: referenceDate ?? .now)
+                // Only a button-triggered request starts generation; presenting the sheet does not.
+                guard session.isGenerating else { return }
+                await session.generate(using: service, store: store, referenceDate: referenceDate)
+                guard !Task.isCancelled, session.errorMessage == nil,
+                      session.isReadyForReview, !session.requestChanged else { return }
+                onPreview(session)
+                dismiss()
             }
         }
-        .sheet(item: $editingItem) { item in
-            AIPlanItemEditor(item: item, day: session.day) { edited in
-                guard let index = session.proposal?.items.firstIndex(where: { $0.id == edited.id }) else { return }
-                session.proposal?.items[index] = edited
-                session.errorMessage = nil
-            }
-        }
+    }
+
+    private func buttonTitle(isAnswering: Bool) -> String {
+        if session.isGenerating { return session.isAdjusting ? "Adjusting…" : "Planning…" }
+        if isAnswering { return "Continue" }
+        return session.isAdjusting ? "Update draft" : "Suggest a plan"
     }
 }

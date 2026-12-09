@@ -158,5 +158,17 @@ final class TimelineGeometryTests: XCTestCase {
         XCTAssertEqual(geometry.endHour, 23)
         XCTAssertTrue(geometry.contains(referenceDate))
     }
+
+    func testDraftIntervalsExpandTheTimelineWithoutPersistentItems() {
+        let early = testCalendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 5))!
+        let late = testCalendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 23, minute: 30))!
+        let geometry = TimelineGeometry(items: [], additionalIntervals: [
+            DateInterval(start: early, duration: 1800), DateInterval(start: late, duration: 1800)
+        ], calendar: testCalendar)
+        XCTAssertEqual(geometry.startHour, 5)
+        XCTAssertEqual(geometry.endHour, 24)
+        XCTAssertTrue(geometry.contains(early))
+        XCTAssertTrue(geometry.contains(late))
+    }
 }
 

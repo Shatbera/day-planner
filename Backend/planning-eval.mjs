@@ -1,4 +1,5 @@
 import { generatePlan, validateContext } from './planner.mjs';
+import { generateCandidate } from './planning-candidate.mjs';
 
 const now = new Date('2026-11-14T09:00:00Z');
 const currentDay = '2026-11-14';
@@ -17,8 +18,8 @@ const end = block => block.startMinute + block.durationMinutes;
 const inWindow = (block, start, end) =>
   block?.startMinute != null && block.startMinute >= start && block.startMinute <= end;
 const byTitle = (plan, pattern) => plan.items.filter(block => pattern.test(block.title));
-const isClarification = plan =>
-  plan.items.length + plan.updates.length + plan.removals.length === 0 && Boolean(plan.summary.trim());
+const outcomeOf = plan => plan.outcome ??
+  (plan.items.length + plan.updates.length + plan.removals.length > 0 ? 'draft' : 'question');
 
 const cases = [
   {
@@ -74,7 +75,9 @@ const cases = [
   {
     name: 'Ask which earlier block was missed',
     prompt: 'I missed one of my earlier blocks. Replan the rest of today and fit in what I missed.',
-    check: plan => isClarification(plan) && /\?/.test(plan.summary),
+    existingItems: [...schedule, saved(5, 'Workout', 540)],
+    expectedOutcome: 'question',
+    check: plan => /\?/.test(plan.summary) && /miss|block|activity/i.test(plan.summary),
   },
   {
     name: 'Cancel only the requested future block',
@@ -103,39 +106,80 @@ const cases = [
         update.durationMinutes === future.durationMinutes + 30;
     },
   },
+  {
+    name: 'Say when a request is already satisfied',
+    prompt: 'Move today’s Groceries block to 2 PM.',
+    expectedOutcome: 'no_change',
+    check: plan => /already/i.test(plan.summary),
+  },
+  {
+    name: 'Keep a task unscheduled when it cannot fit today',
+    prompt: 'I still need an hour of piano practice today.',
+    now: new Date('2026-11-14T22:30:00Z'),
+    existingItems: [],
+    check(plan) {
+      const [piano] = byTitle(plan, /piano/i);
+      return plan.items.length === 1 && piano?.startMinute === null && piano.durationMinutes === 60 &&
+        !plan.updates.length && !plan.removals.length;
+    },
+  },
 ];
 
 const apiKey = process.env.OPENAI_API_KEY;
 const model = process.env.OPENAI_MODEL || 'gpt-6-luna';
-const checksIntent = !process.argv.includes('--baseline');
-if (!apiKey) {
+const args = process.argv.slice(2);
+const compare = args.includes('--compare');
+const legacy = args.includes('--baseline');
+const runs = Number(args.find(arg => arg.startsWith('--runs='))?.slice('--runs='.length) ?? '1');
+if ((compare && legacy) || !Number.isInteger(runs) || runs < 1 || runs > 10 ||
+    args.some(arg => !['--compare', '--baseline'].includes(arg) && !arg.startsWith('--runs='))) {
+  console.error('Usage: node Backend/planning-eval.mjs [--compare | --baseline] [--runs=1..10]');
+  process.exit(1);
+}
+if (!apiKey?.trim()) {
   console.error('Set OPENAI_API_KEY before running the planning evaluation.');
   process.exit(1);
 }
 
-let passed = 0;
-let totalSeconds = 0;
-console.log(`${model} (${checksIntent ? 'intent checks' : 'single-pass baseline'})`);
-for (const evaluation of cases) {
-  const began = performance.now();
-  try {
+const flows = compare ? ['current', 'candidate'] : [legacy ? 'legacy' : 'current'];
+const stats = new Map(flows.map(flow => [flow, { passed: 0, extraQuestions: 0, calls: 0, seconds: 0 }]));
+console.log(`${model} · ${cases.length} cases · ${runs} run(s) per flow`);
+for (let run = 0; run < runs; run++) {
+  for (const evaluation of cases) {
     const context = validateContext({
       day: evaluation.day ?? currentDay, currentDay, timeZone: 'Europe/Paris', earliestStartMinute: 0,
       prompt: evaluation.prompt, clarifications: evaluation.clarifications,
-      existingItems: evaluation.day === tomorrow ? [] : schedule,
-      allowsRevisions: true, checksIntent,
-    }, now);
-    const output = await generatePlan(context, { apiKey, model, signal: AbortSignal.timeout(55_000) });
-    const pass = evaluation.check(output);
-    if (pass) passed++;
-    console.log(`${pass ? 'PASS' : 'FAIL'}  ${evaluation.name} (${isClarification(output) ? 'question' : 'draft'})`);
-  } catch (error) {
-    console.log(`ERROR ${evaluation.name} (${error.status ?? error.name})`);
-  } finally {
-    const seconds = (performance.now() - began) / 1000;
-    totalSeconds += seconds;
-    console.log(`      ${seconds.toFixed(1)}s`);
+      existingItems: evaluation.existingItems ?? (evaluation.day === tomorrow ? [] : schedule),
+      allowsRevisions: true, checksIntent: !legacy,
+    }, evaluation.now ?? now);
+    const expected = evaluation.expectedOutcome ?? 'draft';
+    for (const flow of flows) {
+      const totals = stats.get(flow);
+      const generate = flow === 'candidate' ? generateCandidate : generatePlan;
+      const began = performance.now();
+      let message;
+      try {
+        const output = await generate(context, {
+          apiKey, model, signal: AbortSignal.timeout(55_000),
+          fetchImpl: (...args) => { totals.calls++; return fetch(...args); },
+        });
+        const outcome = outcomeOf(output);
+        const pass = outcome === expected && evaluation.check(output);
+        if (pass) totals.passed++;
+        if (outcome === 'question' && expected !== 'question') totals.extraQuestions++;
+        message = `${pass ? 'PASS' : 'FAIL'} · ${outcome}`;
+      } catch (error) {
+        message = `ERROR · ${error.status ?? error.name}`;
+      }
+      const seconds = (performance.now() - began) / 1000;
+      totals.seconds += seconds;
+      console.log(`${flow} · ${message} · ${seconds.toFixed(1)}s · ${evaluation.name}`);
+    }
   }
 }
-console.log(`${passed}/${cases.length} matched expectations, ${(totalSeconds / cases.length).toFixed(1)}s mean response`);
-process.exitCode = passed === cases.length ? 0 : 1;
+const count = cases.length * runs;
+for (const [flow, totals] of stats) {
+  console.log(`${flow}: ${totals.passed}/${count} matched, ${totals.extraQuestions} unexpected questions, ` +
+    `${(totals.seconds / count).toFixed(1)}s mean response, ${totals.calls} model calls`);
+}
+process.exitCode = [...stats.values()].every(total => total.passed === count) ? 0 : 1;

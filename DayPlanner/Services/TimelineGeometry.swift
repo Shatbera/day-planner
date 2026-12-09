@@ -9,6 +9,7 @@ struct TimelineGeometry {
 
     init(
         items: [PlannerItem],
+        additionalIntervals: [DateInterval] = [],
         referenceDate: Date? = nil,
         hourHeight: CGFloat = 82,
         calendar: Calendar = .current
@@ -16,8 +17,8 @@ struct TimelineGeometry {
         self.calendar = calendar
         self.hourHeight = hourHeight
 
-        let starts = items.compactMap(\.scheduledStart)
-        let ends = items.compactMap(\.scheduledEnd)
+        let starts = items.compactMap(\.scheduledStart) + additionalIntervals.map(\.start)
+        let ends = items.compactMap(\.scheduledEnd) + additionalIntervals.map(\.end)
         let referenceHour = referenceDate.map { calendar.component(.hour, from: $0) }
         let earliestItemHour = starts.map { calendar.component(.hour, from: $0) }.min()
         let earliest = [earliestItemHour, referenceHour].compactMap { $0 }.min() ?? 7
@@ -78,11 +79,12 @@ struct TimelineGeometry {
     }
 
     func movedStart(from start: Date, by translation: CGFloat, durationMinutes: Int, on day: Date) -> Date? {
-        guard translation.isFinite, hourHeight > 0,
-              ScheduleValidator.durationOptions.contains(durationMinutes) else { return nil }
+        guard translation.isFinite, hourHeight > 0, durationMinutes > 0 else { return nil }
         // Picking up an exact-time block without moving must not round or save it.
         guard abs(translation) >= 4 else { return start }
-        let lastY = max(0, totalHeight - height(for: durationMinutes))
+        let availableMinutes = (endHour - startHour) * 60 - durationMinutes
+        guard availableMinutes >= 0 else { return nil }
+        let lastY = height(for: availableMinutes / 15 * 15)
         let y = min(lastY, max(0, yPosition(for: start) + translation))
         guard let candidate = snappedStart(at: y, on: day),
               (try? ScheduleValidator.validate(start: candidate, durationMinutes: durationMinutes,

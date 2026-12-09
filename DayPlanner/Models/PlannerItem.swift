@@ -12,6 +12,7 @@ final class PlannerItem {
     var createdAt: Date = Date.now
     var updatedAt: Date = Date.now
     var completedAt: Date?
+    var calendarImportID: String?
 
     init(
         title: String,

@@ -42,6 +42,10 @@ struct PlannerItemDraft {
 
     func scheduledStart(on day: Date, calendar: Calendar = .current) throws -> Date? {
         guard isScheduled else { return nil }
+        if calendar.isDate(startTime, inSameDayAs: day),
+           calendar.dateInterval(of: .minute, for: startTime)?.start == startTime {
+            return startTime
+        }
 
         let components = calendar.dateComponents([.hour, .minute], from: startTime)
         guard let start = calendar.date(

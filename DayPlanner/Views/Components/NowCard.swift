@@ -5,6 +5,7 @@ struct NowCard: View {
     let now: Date
     let onComplete: () -> Void
     let onOpen: () -> Void
+    var isReadOnly = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -24,28 +25,34 @@ struct NowCard: View {
                 .font(.title2.bold())
                 .foregroundStyle(PlannerTheme.ink)
 
-            HStack(spacing: 10) {
-                Button(action: onComplete) {
-                    Label("Complete", systemImage: "checkmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(PlannerTheme.surface)
-                        .background(PlannerTheme.ink, in: RoundedRectangle(cornerRadius: 11))
-                }
-                .accessibilityLabel("Complete \(item.title)")
-                .buttonStyle(.plain)
-
-                Button("Edit", action: onOpen)
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 44)
-                    .foregroundStyle(PlannerTheme.ink)
-                    .background(PlannerTheme.separator.opacity(0.45), in: RoundedRectangle(cornerRadius: 11))
-                    .buttonStyle(.plain)
+            if !isReadOnly {
+                actions
             }
         }
         .padding(18)
         .plannerCard()
+    }
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            Button(action: onComplete) {
+                Label("Complete", systemImage: "checkmark")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(PlannerTheme.surface)
+                    .background(PlannerTheme.ink, in: RoundedRectangle(cornerRadius: 11))
+            }
+            .accessibilityLabel("Complete \(item.title)")
+            .buttonStyle(.plain)
+
+            Button("Edit", action: onOpen)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+                .foregroundStyle(PlannerTheme.ink)
+                .background(PlannerTheme.separator.opacity(0.45), in: RoundedRectangle(cornerRadius: 11))
+                .buttonStyle(.plain)
+        }
     }
 
     private var status: some View {

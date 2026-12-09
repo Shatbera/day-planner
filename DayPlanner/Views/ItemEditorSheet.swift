@@ -12,6 +12,12 @@ struct ItemEditorSheet: View {
     @State private var isConfirmingDelete = false
     @FocusState private var isTitleFocused: Bool
 
+    private var durationOptions: [Int] {
+        let presets = ScheduleValidator.durationOptions
+        guard let duration = item?.durationMinutes, !presets.contains(duration) else { return presets }
+        return (presets + [duration]).sorted()
+    }
+
     init(item: PlannerItem, store: PlannerStore) {
         self.item = item
         self.day = item.day
@@ -60,7 +66,7 @@ struct ItemEditorSheet: View {
                         .accessibilityIdentifier("item-start")
 
                         Picker("Duration", selection: $draft.durationMinutes) {
-                            ForEach(ScheduleValidator.durationOptions, id: \.self) { minutes in
+                            ForEach(durationOptions, id: \.self) { minutes in
                                 Text(PlannerTimeFormat.duration(minutes)).tag(minutes)
                             }
                         }

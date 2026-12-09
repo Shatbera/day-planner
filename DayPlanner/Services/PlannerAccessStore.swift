@@ -48,7 +48,7 @@ struct PlannerAccessStore {
         case invalidCode, readFailed, writeFailed
         var errorDescription: String? {
             switch self {
-            case .invalidCode: "Enter the preview access code supplied for this build. An OpenAI API key cannot be used here."
+            case .invalidCode: "This build’s planning access could not be configured."
             case .readFailed: "Couldn’t read preview access. Unlock your device and try again."
             case .writeFailed: "Couldn’t save preview access on this device. Please try again."
             }
