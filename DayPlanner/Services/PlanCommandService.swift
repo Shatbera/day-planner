@@ -1,13 +1,17 @@
 import Foundation
 
 struct PlanCommandService: Sendable {
-    private static let isEnabled = true
     let planningEndpoint: URL
     let session: URLSession
 
     static var configured: Self? {
-        guard isEnabled, let service = AIPlanningService.configured else { return nil }
+        #if DEBUG
+        guard ProcessInfo.processInfo.environment["DAY_PLANNER_ENABLE_PLAN_COMMAND"] == "1",
+              let service = AIPlanningService.configured else { return nil }
         return Self(planningEndpoint: service.endpoint, session: service.session)
+        #else
+        return nil
+        #endif
     }
 
     @MainActor

@@ -1,7 +1,8 @@
 import Foundation
 
 enum ScheduleValidator {
-    static let durationOptions = Array(stride(from: 15, through: 240, by: 15))
+    static let maximumDuration = 240
+    static let durationOptions = Array(stride(from: 15, through: maximumDuration, by: 15))
 
     static func validate(
         start: Date,
@@ -84,6 +85,31 @@ enum ScheduleValidator {
         let startOfHour = calendar.dateInterval(of: .hour, for: date)?.start ?? date
         let elapsed = date.timeIntervalSince(startOfHour)
         return startOfHour.addingTimeInterval(ceil(elapsed / 900) * 900)
+    }
+
+    static func nextOpening(
+        on day: Date,
+        durationMinutes: Int,
+        among items: [PlannerItem],
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> Date? {
+        guard durationMinutes > 0, let bounds = calendar.dateInterval(of: .day, for: day) else { return nil }
+        var start = defaultStart(on: day, durationMinutes: durationMinutes, now: now, calendar: calendar)
+        // The time picker can default to a past time near midnight. Only suggest future openings.
+        guard start >= now, start >= bounds.start else { return nil }
+
+        let duration = TimeInterval(durationMinutes) * 60
+        let busy = items.compactMap { item -> DateInterval? in
+            guard let start = item.scheduledStart, let end = item.scheduledEnd, end > start else { return nil }
+            return DateInterval(start: start, end: end)
+        }.sorted { $0.start < $1.start }
+
+        for block in busy where block.end > start {
+            if start.addingTimeInterval(duration) <= block.start { break }
+            start = block.end
+        }
+        return start.addingTimeInterval(duration) <= bounds.end ? start : nil
     }
 
     static func defaultStart(

@@ -1,6 +1,6 @@
 # AI planning development milestone
 
-The timeline command shows **Plan my day** on an empty day and **Replan** when that day has saved blocks. It submits one instruction to `/v1/replan` and returns to the timeline with a draft when there are valid edits to review. The previous conversational flow is disabled by default. To exercise that flow in a Debug build, set the scheme’s `DAY_PLANNER_ENABLE_AI_PLANNER` environment variable to `1`.
+Both AI planning flows are temporarily disabled by default. To exercise the timeline command in a Debug build, set `DAY_PLANNER_ENABLE_PLAN_COMMAND=1` in the scheme’s Run environment. The action shows **Plan my day** on an empty day and **Replan** when that day has saved blocks. It submits one instruction to `/v1/replan` and returns to the timeline with a draft when there are valid edits to review. Use `DAY_PLANNER_ENABLE_AI_PLANNER=1` to exercise the conversational preview instead.
 
 The command flow uses one model call to interpret the instruction. The backend can swap two blocks and shift flexible conflicts around fixed commitments using their saved durations. The command can resize a block that was in progress when submitted, keeping its original start and an end time in the future. Imported events anchor general replans. A direct request can move or resize the named imported block, and Apply saves the edit to Day Planner’s local copy. The app validates the draft again at review and Apply. An empty result returns to the timeline without opening a review.
 
@@ -56,6 +56,17 @@ Apply re-fetches the day's items, compares each revision target to the original 
 
 ## Verification
 
+To evaluate the timeline command with six synthetic schedules, run:
+
+```sh
+node --env-file=.env.local Backend/replan-eval.mjs
+```
+
+This sends six live model requests through a local instance of `/v1/replan`. The JSON report includes
+the expected-outcome checks, additional edits, fixed-block preservation, end-to-end latency, and
+provider token usage. The cost estimate uses standard GPT-6 Luna token rates, including cache writes.
+A failed case gives the command a nonzero exit status after the report is printed.
+
 ```sh
 node --test Backend/planner.test.mjs
 node --env-file=.env.local Backend/smoke.mjs
@@ -77,6 +88,6 @@ The candidate lives in the evaluation runner. Its three outcomes are a draft, a 
 
 For private iPhone testing, use the manual [hosted preview setup](HostedPreview.md). It adds hosted port binding and a device Keychain access code without embedding the OpenAI key. The account, deployment URL and signed device build still need to be configured and verified.
 
-Release builds require a valid HTTPS `PlannerAPIURL` to show the action. Public distribution needs client authentication, per-client quotas, and operational spending controls. The development listener is intentionally not exposed to the internet.
+Hosted previews require a valid HTTPS `PlannerAPIURL`. Public distribution needs client authentication, per-client quotas, and operational spending controls. The development listener is intentionally not exposed to the internet.
 
 Create a separate OpenAI production project and service-account key. Store its key in the host's secret settings. The app knows only the hosted endpoint and its client credentials.

@@ -7,11 +7,11 @@ Day Planner is a native iPhone app for planning today and tomorrow. It uses Swif
 ## What it does
 
 - Plan **Today** or **Tomorrow** with scheduled blocks and a list for unscheduled tasks. The **Now** card shows the active block and its remaining time.
-- Long-press the timeline to create a block, or drag a block to a new time with 15-minute snapping and overlap checks.
+- Long-press empty time to create a block. Drag over the upper or lower half of a neighbor to insert before or after it. The dragged block moves in 15-minute steps while its neighbors make room.
 - Import timed Apple Calendar events for the selected day. The app checks for duplicates and scheduling conflicts locally.
 - Save plans on-device. The app keeps edits in a draft until Save and retains the draft if a write fails.
 
-In the optional AI development preview, **Plan my day** and **Replan** turn a plain-language request into an editable schedule draft. The Node.js backend validates proposed changes, and the app checks them against the current schedule before applying the approved draft. The preview uses separate backend configuration. See [local AI setup](Docs/AIPlanning.md) and the [hosted preview guide](Docs/HostedPreview.md).
+AI planning is temporarily disabled by default. Developers can opt into the command or conversational preview in a Debug build. See [local AI setup](Docs/AIPlanning.md) and the [hosted preview guide](Docs/HostedPreview.md).
 
 ## Run locally
 

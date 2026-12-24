@@ -5,8 +5,8 @@ import UIKit
 struct TimelineBlockDragArea<Content: View>: UIViewControllerRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     let canvasBottom: CGFloat
-    let onChanged: (CGFloat) -> Void
-    let onEnded: (CGFloat) -> Void
+    let onChanged: (TimelineDrag) -> Void
+    let onEnded: (TimelineDrag) -> Void
     let onCancelled: () -> Void
     @ViewBuilder var content: () -> Content
 
@@ -67,7 +67,7 @@ struct TimelineBlockDragArea<Content: View>: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: TimelineBlockDragArea
-        private weak var gesture: UILongPressGestureRecognizer?
+        private weak var activeGesture: UIGestureRecognizer?
         private weak var scrollView: UIScrollView?
         private var originY: CGFloat?
         private var hasMoved = false
@@ -76,12 +76,11 @@ struct TimelineBlockDragArea<Content: View>: UIViewControllerRepresentable {
         init(parent: TimelineBlockDragArea) { self.parent = parent }
 
         func install(on view: UIView) {
-            let gesture = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
+            let gesture = UILongPressGestureRecognizer(target: self, action: #selector(handleDrag(_:)))
             gesture.minimumPressDuration = 0.45
             gesture.allowableMovement = 10
             gesture.delegate = self
             view.addGestureRecognizer(gesture)
-            self.gesture = gesture
             NotificationCenter.default.addObserver(
                 self, selector: #selector(cancel), name: UIApplication.willResignActiveNotification, object: nil
             )
@@ -89,8 +88,8 @@ struct TimelineBlockDragArea<Content: View>: UIViewControllerRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            // Inner button recognizers wait for this hold to fail; a quick tap still edits normally.
             guard let view = gestureRecognizer.view, let other = otherGestureRecognizer.view else { return false }
+            // A quick tap still edits normally once the block gesture fails.
             return other.isDescendant(of: view)
         }
 
@@ -99,47 +98,55 @@ struct TimelineBlockDragArea<Content: View>: UIViewControllerRepresentable {
             displayLink = nil
             originY = nil
             scrollView = nil
+            activeGesture = nil
             hasMoved = false
         }
 
-        @objc private func handlePress(_ gesture: UILongPressGestureRecognizer) {
+        @objc private func handleDrag(_ gesture: UIGestureRecognizer) {
             switch gesture.state {
             case .began:
-                originY = gesture.location(in: gesture.view).y
+                guard activeGesture == nil else { return }
+                activeGesture = gesture
+                let pickup = gesture.location(in: gesture.view).y
+                originY = pickup
                 scrollView = enclosingScrollView(of: gesture.view)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                parent.onChanged(0)
+                parent.onChanged(TimelineDrag(pickupY: pickup, translation: 0))
                 let link = CADisplayLink(target: self, selector: #selector(scrollAtEdge(_:)))
                 link.add(to: .main, forMode: .common)
                 displayLink = link
             case .changed:
-                guard let originY else { return }
+                guard activeGesture === gesture, let originY else { return }
                 let translation = gesture.location(in: gesture.view).y - originY
                 hasMoved = hasMoved || abs(translation) >= 4
-                if hasMoved { parent.onChanged(translation) }
+                if hasMoved { parent.onChanged(TimelineDrag(pickupY: originY, translation: translation)) }
             case .ended:
-                guard let originY else { return }
+                guard activeGesture === gesture, let originY else { return }
                 let translation = hasMoved ? gesture.location(in: gesture.view).y - originY : 0
                 let isInside = scrollView.map { $0.bounds.contains(gesture.location(in: $0)) } ?? true
                 stop()
-                if isInside { parent.onEnded(translation) } else { parent.onCancelled() }
+                if isInside {
+                    parent.onEnded(TimelineDrag(pickupY: originY, translation: translation))
+                } else {
+                    parent.onCancelled()
+                }
             case .cancelled, .failed:
-                cancel()
+                if activeGesture === gesture { cancel() }
             default:
                 break
             }
         }
 
         @objc private func cancel() {
-            guard originY != nil else { return }
+            guard let gesture = activeGesture else { return }
             stop()
             parent.onCancelled()
-            gesture?.isEnabled = false
-            gesture?.isEnabled = true
+            gesture.isEnabled = false
+            gesture.isEnabled = true
         }
 
         @objc private func scrollAtEdge(_ link: CADisplayLink) {
-            guard hasMoved, let gesture, let view = gesture.view, let originY,
+            guard hasMoved, let gesture = activeGesture, let view = gesture.view, let originY,
                   let scrollView, view.window != nil else { return }
             let fingerY = gesture.location(in: scrollView).y - scrollView.bounds.minY
             let edge: CGFloat = 64
@@ -160,7 +167,8 @@ struct TimelineBlockDragArea<Content: View>: UIViewControllerRepresentable {
             guard y != scrollView.contentOffset.y else { return }
             scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: y), animated: false)
             // The finger can be stationary while the canvas moves underneath it.
-            parent.onChanged(gesture.location(in: view).y - originY)
+            let translation = gesture.location(in: view).y - originY
+            parent.onChanged(TimelineDrag(pickupY: originY, translation: translation))
         }
 
         private func enclosingScrollView(of view: UIView?) -> UIScrollView? {

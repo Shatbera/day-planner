@@ -4,19 +4,64 @@ struct CalendarImportPresentation {
     let events: [CalendarImportEvent]
     let conflictResult: CalendarImportResult?
     let isImporting: Bool
-    let onImport: () -> Void
+    let canSuggest: Bool
+    let onImport: (Set<String>?) -> Void
     let onDismiss: () -> Void
 }
 
-struct CalendarImportNotice: Identifiable {
-    let id = UUID()
-    let day: Date
-    let message: String
-    let showsCheckmark: Bool
+struct CalendarSuggestionView: View {
+    let suggestion: CalendarSuggestion
+    let isImporting: Bool
+    let onImport: () -> Void
+    let onIgnore: () -> Void
 
-    init(day: Date, result: CalendarImportResult) {
-        self.day = day
-        showsCheckmark = result.importedCount > 0
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                label.fixedSize()
+                Spacer(minLength: 0)
+                actions.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label
+                actions
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .plannerCard()
+    }
+
+    private var label: some View {
+        let count = suggestion.eventIDs.count
+        let title = suggestion.isUpdate
+            ? (count == 1 ? "1 new calendar event" : "\(count) new calendar events")
+            : (count == 1 ? "1 calendar event today" : "\(count) calendar events today")
+        return Label(title, systemImage: "calendar")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(PlannerTheme.ink)
+            .accessibilityIdentifier("calendar-suggestion")
+    }
+
+    private var actions: some View {
+        HStack(spacing: 12) {
+            Button(isImporting ? "Importing…" : "Import", action: onImport)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("calendar-suggestion-import")
+            Button("Ignore", action: onIgnore)
+                .foregroundStyle(PlannerTheme.secondaryText)
+                .accessibilityIdentifier("calendar-suggestion-ignore")
+        }
+        .font(.subheadline.weight(.semibold))
+        .frame(minHeight: 44)
+        .disabled(isImporting)
+    }
+}
+
+extension PlannerFeedback {
+    static func calendarImport(day: Date, result: CalendarImportResult, undo: Undo?) -> PlannerFeedback {
+        let message: String
         if result.importedCount == 1 {
             message = "1 event imported"
         } else if result.importedCount > 1 {
@@ -26,31 +71,8 @@ struct CalendarImportNotice: Identifiable {
         } else {
             message = "No timed events to import"
         }
-    }
-}
-
-struct CalendarImportToast: View {
-    let notice: CalendarImportNotice
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if notice.showsCheckmark {
-                Image(systemName: "checkmark")
-                    .accessibilityHidden(true)
-            }
-            Text(notice.message)
-                .multilineTextAlignment(.center)
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(PlannerTheme.ink)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 11)
-        .background(.regularMaterial, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(PlannerTheme.separator.opacity(0.7))
-        }
-        .accessibilityIdentifier("calendar-import-toast")
-        .allowsHitTesting(false)
+        return PlannerFeedback(day: day, message: message, systemImage: result.importedCount > 0 ? "checkmark" : nil,
+                               accessibilityIdentifier: "calendar-import-toast", undo: undo)
     }
 }
 

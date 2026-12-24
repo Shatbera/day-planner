@@ -1,7 +1,17 @@
 import CoreGraphics
 import Foundation
 
+struct TimelineDrag {
+    let pickupY: CGFloat
+    let translation: CGFloat
+
+    var fingerY: CGFloat { pickupY + translation }
+}
+
 struct TimelineGeometry {
+    // Count the current hour as the first slot, even when earlier plans are visible.
+    private static let minimumHoursFromCurrentHour = 3
+
     let startHour: Int
     let endHour: Int
     let hourHeight: CGFloat
@@ -21,19 +31,19 @@ struct TimelineGeometry {
         let ends = items.compactMap(\.scheduledEnd) + additionalIntervals.map(\.end)
         let referenceHour = referenceDate.map { calendar.component(.hour, from: $0) }
         let earliestItemHour = starts.map { calendar.component(.hour, from: $0) }.min()
-        let earliest = [earliestItemHour, referenceHour].compactMap { $0 }.min() ?? 7
-        let latest = ends.map { date -> Int in
+        let defaultStartHour = referenceHour ?? 7
+        let latestItemEndHour = ends.map { date -> Int in
             if calendar.isDate(date, inSameDayAs: starts.first ?? date) {
                 let hour = calendar.component(.hour, from: date)
                 let minute = calendar.component(.minute, from: date)
                 return hour + (minute > 0 ? 1 : 0)
             }
             return 24
-        }.max() ?? 21
-        let latestVisibleHour = referenceHour.map { $0 + 1 } ?? 21
+        }.max() ?? 0
+        let minimumEndHour = referenceHour.map { $0 + Self.minimumHoursFromCurrentHour } ?? 0
 
-        startHour = max(0, min(7, earliest))
-        endHour = min(24, max(21, latest, latestVisibleHour, startHour + 1))
+        startHour = min(defaultStartHour, earliestItemHour ?? defaultStartHour)
+        endHour = min(24, max(21, latestItemEndHour, minimumEndHour))
     }
 
     var totalHeight: CGFloat {
@@ -78,6 +88,16 @@ struct TimelineGeometry {
         return hour >= startHour && hour < endHour
     }
 
+    func draggedY(from start: Date, by translation: CGFloat, durationMinutes: Int) -> CGFloat {
+        let lastY = max(0, totalHeight - height(for: durationMinutes))
+        return min(lastY, max(0, yPosition(for: start) + translation))
+    }
+
+    func landingY(for start: Date, near draggedY: CGFloat) -> CGFloat? {
+        let y = yPosition(for: start)
+        return abs(y - draggedY) <= height(for: 15) ? y : nil
+    }
+
     func movedStart(from start: Date, by translation: CGFloat, durationMinutes: Int, on day: Date) -> Date? {
         guard translation.isFinite, hourHeight > 0, durationMinutes > 0 else { return nil }
         // Picking up an exact-time block without moving must not round or save it.
@@ -90,6 +110,30 @@ struct TimelineGeometry {
               (try? ScheduleValidator.validate(start: candidate, durationMinutes: durationMinutes,
                                               on: day, calendar: calendar)) != nil else { return nil }
         return candidate
+    }
+
+    // Use the saved frames so animating neighbors cannot retarget the drag.
+    func dragDestination(for drag: TimelineDrag, from start: Date, excluding id: UUID,
+                         among items: [PlannerItem], snappedStart: Date?,
+                         previousIndex: Int?) -> TimelineMove.Destination? {
+        guard let snappedStart else { return nil }
+        guard abs(drag.translation) >= 4 else { return .time(snappedStart) }
+        let finger = yPosition(for: start) + 1 + drag.fingerY
+        let neighbors = items.compactMap { item -> (start: Date, midpoint: CGFloat)? in
+            guard item.id != id, let time = item.scheduledStart else { return nil }
+            return (time, yPosition(for: time) + height(for: item.durationMinutes) / 2)
+        }.sorted { $0.start < $1.start }
+
+        var index = 0
+        for neighbor in neighbors {
+            let distance = finger - neighbor.midpoint
+            // Let the finger settle around each midpoint without changing the order back and forth.
+            let wasAfter = previousIndex.map { $0 > index } ?? (start > neighbor.start)
+            let threshold: CGFloat = wasAfter ? -2 : 2
+            guard distance >= threshold else { break }
+            index += 1
+        }
+        return .insertion(start: snappedStart, index: index)
     }
 
     static func hourAnchor(_ hour: Int) -> String {

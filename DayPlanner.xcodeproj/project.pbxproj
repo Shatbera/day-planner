@@ -11,16 +11,21 @@
 		C00000000000000000000002 /* PlannerItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* PlannerItem.swift */; };
 		C00000000000000000000003 /* ScheduleValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* ScheduleValidator.swift */; };
 		C00000000000000000000004 /* TimelineGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* TimelineGeometry.swift */; };
+		C00000000000000000000042 /* TimelineMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000042 /* TimelineMove.swift */; };
+		CD3050550AF94F34B2F82771 /* TimelineExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD3050550AF94F34B2F82771 /* TimelineExtension.swift */; };
 		C00000000000000000000005 /* PlannerTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* PlannerTheme.swift */; };
 		C00000000000000000000006 /* PlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* PlannerView.swift */; };
 		C00000000000000000000007 /* ItemEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* ItemEditorSheet.swift */; };
 		C00000000000000000000008 /* AddItemButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* AddItemButton.swift */; };
 		C00000000000000000000009 /* NowCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* NowCard.swift */; };
+		CA969B2D2A8046C691CB1450 /* PlannerFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA969B2D2A8046C691CB1450 /* PlannerFeedback.swift */; };
 		C0000000000000000000000A /* UnscheduledSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000A /* UnscheduledSection.swift */; };
 		C0000000000000000000000B /* DayTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000B /* DayTimelineView.swift */; };
 		C0000000000000000000000C /* TimelineItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000C /* TimelineItemView.swift */; };
 		C0000000000000000000000D /* ScheduleValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000D /* ScheduleValidatorTests.swift */; };
 		C0000000000000000000000E /* TimelineGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000E /* TimelineGeometryTests.swift */; };
+		C889D28B165944C739E4EE2F /* TimelineMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B889D28B165944C739E4EE2F /* TimelineMoveTests.swift */; };
+		CD3050550AF94F34B2F82772 /* TimelineExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD3050550AF94F34B2F82772 /* TimelineExtensionTests.swift */; };
 		C0000000000000000000000F /* PlannerDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000000F /* PlannerDay.swift */; };
 		C00000000000000000000010 /* PlannerItemDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* PlannerItemDraft.swift */; };
 		C00000000000000000000011 /* PlannerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000011 /* PlannerStore.swift */; };
@@ -51,6 +56,7 @@
 		C0000000000000000000002E /* PlannerAccessStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0000000000000000000002E /* PlannerAccessStore.swift */; };
 		C0000000000000000000002F /* TimelineSuggestionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000030 /* TimelineSuggestionView.swift */; };
 		C00000000000000000000031 /* CalendarEventReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000031 /* CalendarEventReader.swift */; };
+		C00000000000000000000041 /* CalendarSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000041 /* CalendarSuggestion.swift */; };
 		C00000000000000000000032 /* CalendarImportSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000032 /* CalendarImportSummary.swift */; };
 		C00000000000000000000033 /* CalendarImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000033 /* CalendarImportTests.swift */; };
 		C00000000000000000000034 /* PlanCommandService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000034 /* PlanCommandService.swift */; };
@@ -81,16 +87,21 @@
 		B00000000000000000000002 /* PlannerItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerItem.swift; sourceTree = "<group>"; };
 		B00000000000000000000003 /* ScheduleValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleValidator.swift; sourceTree = "<group>"; };
 		B00000000000000000000004 /* TimelineGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineGeometry.swift; sourceTree = "<group>"; };
+		B00000000000000000000042 /* TimelineMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineMove.swift; sourceTree = "<group>"; };
+		BD3050550AF94F34B2F82771 /* TimelineExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineExtension.swift; sourceTree = "<group>"; };
 		B00000000000000000000005 /* PlannerTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerTheme.swift; sourceTree = "<group>"; };
 		B00000000000000000000006 /* PlannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerView.swift; sourceTree = "<group>"; };
 		B00000000000000000000007 /* ItemEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemEditorSheet.swift; sourceTree = "<group>"; };
 		B00000000000000000000008 /* AddItemButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddItemButton.swift; sourceTree = "<group>"; };
 		B00000000000000000000009 /* NowCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowCard.swift; sourceTree = "<group>"; };
+		BA969B2D2A8046C691CB1450 /* PlannerFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerFeedback.swift; sourceTree = "<group>"; };
 		B0000000000000000000000A /* UnscheduledSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnscheduledSection.swift; sourceTree = "<group>"; };
 		B0000000000000000000000B /* DayTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayTimelineView.swift; sourceTree = "<group>"; };
 		B0000000000000000000000C /* TimelineItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineItemView.swift; sourceTree = "<group>"; };
 		B0000000000000000000000D /* ScheduleValidatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleValidatorTests.swift; sourceTree = "<group>"; };
 		B0000000000000000000000E /* TimelineGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineGeometryTests.swift; sourceTree = "<group>"; };
+		B889D28B165944C739E4EE2F /* TimelineMoveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineMoveTests.swift; sourceTree = "<group>"; };
+		BD3050550AF94F34B2F82772 /* TimelineExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineExtensionTests.swift; sourceTree = "<group>"; };
 		B0000000000000000000000F /* PlannerDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerDay.swift; sourceTree = "<group>"; };
 		B00000000000000000000010 /* PlannerItemDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerItemDraft.swift; sourceTree = "<group>"; };
 		B00000000000000000000011 /* PlannerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerStore.swift; sourceTree = "<group>"; };
@@ -125,6 +136,7 @@
 		B0000000000000000000002F /* Config/Planner.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Planner.xcconfig; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000030 /* TimelineSuggestionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineSuggestionView.swift; sourceTree = "<group>"; };
 		B00000000000000000000031 /* CalendarEventReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarEventReader.swift; sourceTree = "<group>"; };
+		B00000000000000000000041 /* CalendarSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSuggestion.swift; sourceTree = "<group>"; };
 		B00000000000000000000032 /* CalendarImportSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarImportSummary.swift; sourceTree = "<group>"; };
 		B00000000000000000000033 /* CalendarImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarImportTests.swift; sourceTree = "<group>"; };
 		B00000000000000000000034 /* PlanCommandService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCommandService.swift; sourceTree = "<group>"; };
@@ -203,6 +215,8 @@
 				B00000000000000000000033 /* CalendarImportTests.swift */,
 				B0000000000000000000000D /* ScheduleValidatorTests.swift */,
 				B0000000000000000000000E /* TimelineGeometryTests.swift */,
+				B889D28B165944C739E4EE2F /* TimelineMoveTests.swift */,
+				BD3050550AF94F34B2F82772 /* TimelineExtensionTests.swift */,
 				B00000000000000000000015 /* PlannerStoreTests.swift */,
 				B00000000000000000000016 /* PlannerDayTests.swift */,
 				B00000000000000000000017 /* PlannerPersistenceTests.swift */,
@@ -233,8 +247,11 @@
 				B00000000000000000000034 /* PlanCommandService.swift */,
 				B00000000000000000000036 /* PlannerRoutineSummary.swift */,
 				B00000000000000000000031 /* CalendarEventReader.swift */,
+				B00000000000000000000041 /* CalendarSuggestion.swift */,
 				B00000000000000000000003 /* ScheduleValidator.swift */,
 				B00000000000000000000004 /* TimelineGeometry.swift */,
+				B00000000000000000000042 /* TimelineMove.swift */,
+				BD3050550AF94F34B2F82771 /* TimelineExtension.swift */,
 				B0000000000000000000001B /* PlannerTimeFormat.swift */,
 			);
 			path = Services;
@@ -270,6 +287,7 @@
 			children = (
 				B00000000000000000000008 /* AddItemButton.swift */,
 				B00000000000000000000009 /* NowCard.swift */,
+				BA969B2D2A8046C691CB1450 /* PlannerFeedback.swift */,
 				B0000000000000000000000A /* UnscheduledSection.swift */,
 				B00000000000000000000014 /* CompletionButton.swift */,
 				B0000000000000000000001C /* ItemCountBadge.swift */,
@@ -430,6 +448,7 @@
 				C0000000000000000000002E /* PlannerAccessStore.swift in Sources */,
 				C0000000000000000000002F /* TimelineSuggestionView.swift in Sources */,
 				C00000000000000000000031 /* CalendarEventReader.swift in Sources */,
+				C00000000000000000000041 /* CalendarSuggestion.swift in Sources */,
 				C00000000000000000000032 /* CalendarImportSummary.swift in Sources */,
 				C00000000000000000000029 /* AIPlanDraftBar.swift in Sources */,
 				C0000000000000000000002A /* AIPlanItemEditor.swift in Sources */,
@@ -444,11 +463,14 @@
 				C00000000000000000000002 /* PlannerItem.swift in Sources */,
 				C00000000000000000000003 /* ScheduleValidator.swift in Sources */,
 				C00000000000000000000004 /* TimelineGeometry.swift in Sources */,
+				C00000000000000000000042 /* TimelineMove.swift in Sources */,
+				CD3050550AF94F34B2F82771 /* TimelineExtension.swift in Sources */,
 				C00000000000000000000005 /* PlannerTheme.swift in Sources */,
 				C00000000000000000000006 /* PlannerView.swift in Sources */,
 				C00000000000000000000007 /* ItemEditorSheet.swift in Sources */,
 				C00000000000000000000008 /* AddItemButton.swift in Sources */,
 				C00000000000000000000009 /* NowCard.swift in Sources */,
+				CA969B2D2A8046C691CB1450 /* PlannerFeedback.swift in Sources */,
 				C0000000000000000000000A /* UnscheduledSection.swift in Sources */,
 				C0000000000000000000000B /* DayTimelineView.swift in Sources */,
 				C0000000000000000000000C /* TimelineItemView.swift in Sources */,
@@ -474,6 +496,8 @@
 				C00000000000000000000037 /* PlannerRoutineSummaryTests.swift in Sources */,
 				C0000000000000000000000D /* ScheduleValidatorTests.swift in Sources */,
 				C0000000000000000000000E /* TimelineGeometryTests.swift in Sources */,
+				C889D28B165944C739E4EE2F /* TimelineMoveTests.swift in Sources */,
+				CD3050550AF94F34B2F82772 /* TimelineExtensionTests.swift in Sources */,
 				C00000000000000000000015 /* PlannerStoreTests.swift in Sources */,
 				C00000000000000000000016 /* PlannerDayTests.swift in Sources */,
 				C00000000000000000000017 /* PlannerPersistenceTests.swift in Sources */,

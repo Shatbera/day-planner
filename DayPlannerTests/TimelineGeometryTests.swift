@@ -75,6 +75,25 @@ final class TimelineGeometryTests: XCTestCase {
         XCTAssertEqual(testCalendar.component(.minute, from: moved), 45)
     }
 
+    func testDraggedCardMovesBetweenSnapsAndItsLandingOutlineStaysWithinAQuarterHour() throws {
+        let calendar = testCalendar
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 8)))
+        let geometry = TimelineGeometry(items: [], hourHeight: 120, calendar: calendar)
+        let cardY = geometry.draggedY(from: start, by: 21, durationMinutes: 30)
+        XCTAssertEqual(cardY, 141)
+
+        let drop = try XCTUnwrap(geometry.movedStart(from: start, by: 21, durationMinutes: 30, on: start))
+        let landingY = geometry.yPosition(for: drop)
+        XCTAssertEqual(landingY, 150)
+        XCTAssertEqual(geometry.landingY(for: drop, near: cardY), landingY)
+        for offset: CGFloat in [-30, 30] {
+            XCTAssertEqual(geometry.landingY(for: drop, near: landingY + offset), landingY)
+        }
+        for offset: CGFloat in [-31, 31] {
+            XCTAssertNil(geometry.landingY(for: drop, near: landingY + offset))
+        }
+    }
+
     func testMoveKeepsEntireDurationInsideVisibleTimeline() {
         let start = testCalendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 8))!
         let geometry = TimelineGeometry(items: [], calendar: testCalendar)
@@ -142,6 +161,61 @@ final class TimelineGeometryTests: XCTestCase {
         XCTAssertEqual(geometry.endHour, 23)
     }
 
+    func testTodayStartsWithTheEarliestBlockEvenWhenCompleted() throws {
+        let calendar = testCalendar
+        let day = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 26)))
+        let now = day.addingTimeInterval(14 * 3600 + 40 * 60)
+        let morning = day.addingTimeInterval(9 * 3600 + 30 * 60)
+        let completed = PlannerItem(title: "Breakfast", day: day, scheduledStart: morning, isCompleted: true)
+        let current = PlannerItem(title: "Work", day: day, scheduledStart: day.addingTimeInterval(13 * 3600),
+                                  durationMinutes: 120)
+        let geometry = TimelineGeometry(items: [current, completed], referenceDate: now, calendar: calendar)
+
+        XCTAssertEqual(geometry.startHour, 9)
+        XCTAssertEqual(geometry.yPosition(for: morning), geometry.hourHeight / 2)
+        XCTAssertTrue(geometry.contains(now))
+    }
+
+    func testTodayWithOnlyFutureBlocksStartsInTheCurrentHour() throws {
+        let calendar = testCalendar
+        let day = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 26)))
+        let now = day.addingTimeInterval(14 * 3600 + 40 * 60)
+        let later = PlannerItem(title: "Dinner", day: day, scheduledStart: day.addingTimeInterval(18 * 3600))
+        let untimed = PlannerItem(title: "Errands", day: day)
+        let geometry = TimelineGeometry(items: [later, untimed], referenceDate: now, calendar: calendar)
+
+        XCTAssertEqual(geometry.startHour, 14)
+        XCTAssertTrue(geometry.contains(now))
+        XCTAssertEqual(geometry.snappedStart(at: 0, on: day), day.addingTimeInterval(14 * 3600))
+    }
+
+    func testTodayShowsAtLeastThreeHourlySlotsFromNowUntilMidnight() throws {
+        let calendar = testCalendar
+        let day = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23)))
+        for hour in 0..<24 {
+            let now = day.addingTimeInterval(TimeInterval(hour * 3600 + 11 * 60))
+            let geometry = TimelineGeometry(items: [], referenceDate: now, calendar: calendar)
+
+            XCTAssertEqual(geometry.startHour, hour)
+            XCTAssertGreaterThanOrEqual(geometry.hours.count, min(3, 24 - hour), "Hour \(hour)")
+            XCTAssertLessThanOrEqual(geometry.endHour, 24)
+        }
+    }
+
+    func testEarlierPlansDoNotReduceTheHoursAheadAndLaterPlansRemainVisible() throws {
+        let calendar = testCalendar
+        let day = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23)))
+        let morning = PlannerItem(title: "Breakfast", day: day, scheduledStart: day.addingTimeInterval(8 * 3600))
+        let late = PlannerItem(title: "Call", day: day, scheduledStart: day.addingTimeInterval(22 * 3600),
+                               durationMinutes: 30)
+        let now = day.addingTimeInterval(19 * 3600 + 15 * 60)
+        let withMorning = TimelineGeometry(items: [morning], referenceDate: now, calendar: calendar)
+        let withBoth = TimelineGeometry(items: [morning, late], referenceDate: now, calendar: calendar)
+
+        XCTAssertEqual(withMorning.hours, 8..<22)
+        XCTAssertEqual(withBoth.hours, 8..<23)
+    }
+
     func testTimelineIncludesLateCurrentTimeWithoutItems() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -154,8 +228,8 @@ final class TimelineGeometryTests: XCTestCase {
             calendar: calendar
         )
 
-        XCTAssertEqual(geometry.startHour, 7)
-        XCTAssertEqual(geometry.endHour, 23)
+        XCTAssertEqual(geometry.startHour, 22)
+        XCTAssertEqual(geometry.endHour, 24)
         XCTAssertTrue(geometry.contains(referenceDate))
     }
 

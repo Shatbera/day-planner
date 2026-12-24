@@ -84,8 +84,162 @@ struct PlannerStore {
         try update(item, from: draft, now: now, calendar: calendar)
     }
 
-    func delete(_ item: PlannerItem) throws {
-        try commit { context.delete(item) }
+    func reschedule(_ move: TimelineMove, now: Date = .now, calendar: Calendar = .current) throws {
+        // Isolate the batch so a failed save cannot leak partial values into the visible models.
+        let store = isolatedWriter()
+        let saved = try store.items(on: move.day, calendar: calendar)
+        guard TimelineMove(itemID: move.itemID, to: move.destination, among: saved,
+                           on: move.day, calendar: calendar) == move else { throw PlannerError.staleMove }
+        guard !move.changes.isEmpty else { return }
+        try store.commit {
+            for item in saved {
+                guard item.scheduledStart != nil, let start = move.changes[item.id] else { continue }
+                item.scheduledStart = start
+                item.updatedAt = max(now, item.updatedAt.addingTimeInterval(0.000001))
+            }
+        }
+    }
+
+    @discardableResult
+    func applyExtension(_ plan: TimelineExtension, draft: PlannerItemDraft? = nil, now: Date = .now,
+                        calendar: Calendar = .current) throws -> TimelineExtension.Undo {
+        let store = isolatedWriter()
+        let saved = try store.items(on: plan.day, calendar: calendar)
+        guard (try? TimelineExtension(itemID: plan.itemID, to: plan.duration, among: saved,
+                                      on: plan.day, calendar: calendar)) == plan,
+              let item = saved.first(where: { $0.id == plan.itemID }) else { throw PlannerError.staleExtension }
+        if let draft {
+            guard !draft.trimmedTitle.isEmpty else { throw PlannerError.emptyTitle }
+            guard !draft.isCompleted, draft.durationMinutes == plan.duration,
+                  try draft.scheduledStart(on: plan.day, calendar: calendar) == plan.start else {
+                throw PlannerError.staleExtension
+            }
+        }
+
+        let starts = Dictionary(uniqueKeysWithValues: plan.shifts.map { ($0.itemID, $0.start) })
+        var timestamps: [UUID: Date] = [:]
+        try store.commit {
+            if let draft { item.title = draft.trimmedTitle }
+            item.durationMinutes = plan.duration
+            item.updatedAt = max(now, item.updatedAt.addingTimeInterval(0.000001))
+            timestamps[item.id] = item.updatedAt
+            for other in saved {
+                guard let newStart = starts[other.id] else { continue }
+                other.scheduledStart = newStart
+                other.updatedAt = max(now, other.updatedAt.addingTimeInterval(0.000001))
+                timestamps[other.id] = other.updatedAt
+            }
+        }
+        return TimelineExtension.Undo(plan: plan, savedTimestamps: timestamps)
+    }
+
+    func undoExtension(_ undo: TimelineExtension.Undo, now: Date = .now, calendar: Calendar = .current) throws {
+        let plan = undo.plan
+        let store = isolatedWriter()
+        let saved = try store.items(on: plan.day, calendar: calendar)
+        let touched = saved.filter { undo.savedTimestamps[$0.id] != nil }
+        guard touched.count == undo.savedTimestamps.count,
+              touched.allSatisfy({ $0.updatedAt == undo.savedTimestamps[$0.id] && TimelineExtension.canExtend($0) }),
+              let item = touched.first(where: { $0.id == plan.itemID }),
+              item.scheduledStart == plan.start, item.durationMinutes == plan.duration else {
+            throw PlannerError.staleExtension
+        }
+
+        let untouched = saved.filter { undo.savedTimestamps[$0.id] == nil }
+        let shifts = Dictionary(uniqueKeysWithValues: plan.shifts.map { ($0.itemID, $0) })
+        try ScheduleValidator.validatePlacement(start: plan.start, durationMinutes: plan.originalDuration,
+                                                 on: plan.day, among: untouched, calendar: calendar)
+        for other in touched where other.id != item.id {
+            guard let shift = shifts[other.id], other.scheduledStart == shift.start,
+                  other.durationMinutes == shift.duration else { throw PlannerError.staleExtension }
+            try ScheduleValidator.validatePlacement(start: shift.originalStart, durationMinutes: shift.duration,
+                                                     on: plan.day, among: untouched, calendar: calendar)
+        }
+        try store.commit {
+            item.durationMinutes = plan.originalDuration
+            for other in touched {
+                if let shift = shifts[other.id] { other.scheduledStart = shift.originalStart }
+                other.updatedAt = max(now, other.updatedAt.addingTimeInterval(0.000001))
+            }
+        }
+    }
+
+    struct DeletedItem {
+        let day: Date
+        var wasScheduled: Bool { start != nil }
+
+        fileprivate let id: UUID
+        fileprivate let title: String
+        fileprivate let start: Date?
+        fileprivate let duration: Int
+        fileprivate let isCompleted: Bool
+        fileprivate let createdAt: Date
+        fileprivate let updatedAt: Date
+        fileprivate let completedAt: Date?
+        fileprivate let calendarImportID: String?
+
+        fileprivate init(item: PlannerItem) {
+            day = item.day
+            id = item.id
+            title = item.title
+            start = item.scheduledStart
+            duration = item.durationMinutes
+            isCompleted = item.isCompleted
+            createdAt = item.createdAt
+            updatedAt = item.updatedAt
+            completedAt = item.completedAt
+            calendarImportID = item.calendarImportID
+        }
+    }
+
+    @discardableResult
+    func delete(_ item: PlannerItem) throws -> DeletedItem {
+        let store = isolatedWriter()
+        let matches = try store.committedItems(withID: item.id)
+        guard matches.count == 1, let saved = matches.first else { throw PlannerError.itemUnavailable }
+        let deleted = DeletedItem(item: saved)
+        try store.commit { store.context.delete(saved) }
+        return deleted
+    }
+
+    func restoreDeletedItem(_ deleted: DeletedItem, now: Date = .now, calendar: Calendar = .current) throws {
+        let store = isolatedWriter()
+        let saved = try store.items(on: deleted.day, calendar: calendar)
+        guard try store.committedItems(withID: deleted.id).isEmpty,
+              deleted.calendarImportID.map({ id in !saved.contains { $0.calendarImportID == id } }) ?? true else {
+            throw PlannerError.itemAlreadyRestored
+        }
+        if let start = deleted.start {
+            do {
+                try ScheduleValidator.validatePlacement(start: start, durationMinutes: deleted.duration, on: deleted.day,
+                                                         among: saved, calendar: calendar)
+            } catch PlannerError.overlap(let title) {
+                throw PlannerError.restoreOverlap(title)
+            }
+        }
+
+        let item = PlannerItem(title: deleted.title, day: deleted.day, scheduledStart: deleted.start,
+                               durationMinutes: deleted.duration, isCompleted: deleted.isCompleted,
+                               createdAt: deleted.createdAt)
+        item.id = deleted.id
+        item.day = deleted.day
+        item.completedAt = deleted.completedAt
+        item.calendarImportID = deleted.calendarImportID
+        item.updatedAt = max(now, deleted.updatedAt.addingTimeInterval(0.000001))
+        try store.commit { store.context.insert(item) }
+    }
+
+    private func committedItems(withID id: UUID) throws -> [PlannerItem] {
+        var descriptor = FetchDescriptor<PlannerItem>(predicate: #Predicate { $0.id == id })
+        descriptor.includePendingChanges = false
+        descriptor.fetchLimit = 2
+        return try context.fetch(descriptor)
+    }
+
+    struct CalendarImportUndo {
+        fileprivate let day: Date
+        fileprivate let importedAt: Date
+        fileprivate let eventsByItemID: [UUID: CalendarImportEvent]
     }
 
     func importCalendarEvents(
@@ -93,18 +247,43 @@ struct PlannerStore {
     ) throws -> CalendarImportResult {
         let existing = try items(on: day, calendar: calendar)
         let plan = planCalendarImport(events, among: existing, on: day, calendar: calendar)
-        if !plan.additions.isEmpty {
-            try commit {
-                for (event, minutes) in plan.additions {
-                    let item = PlannerItem(title: event.slot.title, day: day, scheduledStart: event.slot.start,
-                                           durationMinutes: minutes, createdAt: now)
-                    item.day = calendar.startOfDay(for: day)
-                    item.calendarImportID = event.id
-                    context.insert(item)
-                }
+        guard !plan.additions.isEmpty else { return plan.result }
+
+        let importDay = calendar.startOfDay(for: day)
+        var eventsByItemID: [UUID: CalendarImportEvent] = [:]
+        try commit {
+            for (event, minutes) in plan.additions {
+                let item = PlannerItem(title: event.slot.title, day: day, scheduledStart: event.slot.start,
+                                       durationMinutes: minutes, createdAt: now)
+                item.day = importDay
+                item.calendarImportID = event.id
+                context.insert(item)
+                eventsByItemID[item.id] = event
             }
         }
-        return plan.result
+
+        var result = plan.result
+        result.undo = CalendarImportUndo(day: importDay, importedAt: now, eventsByItemID: eventsByItemID)
+        return result
+    }
+
+    func undoCalendarImport(_ undo: CalendarImportUndo, calendar: Calendar = .current) throws {
+        let store = isolatedWriter()
+        let copies = try store.items(on: undo.day, calendar: calendar).filter { undo.eventsByItemID[$0.id] != nil }
+        guard copies.count == undo.eventsByItemID.count else { throw PlannerError.staleCalendarImport }
+        for item in copies {
+            guard let event = undo.eventsByItemID[item.id],
+                  item.day == undo.day, item.calendarImportID == event.id,
+                  item.createdAt == undo.importedAt, item.updatedAt == undo.importedAt,
+                  item.title == event.slot.title, item.scheduledStart == event.slot.start,
+                  item.scheduledEnd == event.slot.end, !item.isCompleted else {
+                throw PlannerError.staleCalendarImport
+            }
+        }
+
+        try store.commit {
+            for item in copies { store.context.delete(item) }
+        }
     }
 
     func hasImportableCalendarEvents(
@@ -343,6 +522,12 @@ struct PlannerStore {
         return plan
     }
 
+    private func isolatedWriter() -> PlannerStore {
+        let writer = ModelContext(context.container)
+        writer.autosaveEnabled = false
+        return PlannerStore(context: writer)
+    }
+
     private func commit(_ changes: () -> Void) throws {
         changes()
         do {
@@ -384,6 +569,16 @@ enum PlannerError: LocalizedError {
     case invalidTime
     case pastMidnight
     case overlap(String)
+    case staleMove
+    case extensionUnavailable
+    case extensionMustAddTime
+    case extensionTooLong
+    case extensionBlocked(String, Date)
+    case staleExtension
+    case staleCalendarImport
+    case itemUnavailable
+    case itemAlreadyRestored
+    case restoreOverlap(String)
     case saveFailed
 
     var errorDescription: String? {
@@ -393,6 +588,17 @@ enum PlannerError: LocalizedError {
         case .invalidTime: "Choose a time on this day."
         case .pastMidnight: "Choose a time that finishes by midnight."
         case .overlap(let title): "This overlaps with “\(title)”. Choose another time."
+        case .staleMove: "Your schedule changed during the move. Please drag the block again."
+        case .extensionUnavailable: "Extend is available for scheduled blocks that are still open."
+        case .extensionMustAddTime: "Choose an extension that makes the block longer than its saved duration."
+        case .extensionTooLong: "This would make the block longer than 4 hours."
+        case .extensionBlocked(let title, let start):
+            "“\(title)” stays at \(PlannerTimeFormat.time(start)). Try a shorter extension."
+        case .staleExtension: "Your schedule has changed. Open Extend again to see what fits."
+        case .staleCalendarImport: "An imported block was changed or removed. This import can no longer be undone."
+        case .itemUnavailable: "This item is no longer available."
+        case .itemAlreadyRestored: "This item is already in your plan."
+        case .restoreOverlap(let title): "“\(title)” now uses that time."
         case .saveFailed: "Your changes couldn’t be saved. Please try again."
         }
     }

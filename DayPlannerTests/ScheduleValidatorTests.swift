@@ -113,6 +113,47 @@ final class ScheduleValidatorTests: XCTestCase {
         XCTAssertEqual(calendar.component(.minute, from: start), 0)
     }
 
+    func testNextOpeningFitsTheEntireDurationBetweenSavedBlocks() {
+        let now = date(hour: 9, minute: 7)
+        let call = PlannerItem(title: "Call", day: now, scheduledStart: date(hour: 9, minute: 30),
+                               durationMinutes: 25)
+        call.calendarImportID = "call"
+        let completed = PlannerItem(title: "Walk", day: now, scheduledStart: date(hour: 10, minute: 25),
+                                    durationMinutes: 30, isCompleted: true)
+        let items = [completed, PlannerItem(title: "Untimed", day: now), call]
+        func opening(_ minutes: Int) -> Date? {
+            ScheduleValidator.nextOpening(on: now, durationMinutes: minutes, among: items,
+                                          now: now, calendar: calendar)
+        }
+
+        XCTAssertEqual(opening(15), date(hour: 9, minute: 15))
+        XCTAssertEqual(opening(30), date(hour: 9, minute: 55))
+        XCTAssertEqual(opening(45), date(hour: 10, minute: 55))
+    }
+
+    func testTomorrowSkipsBlocksCoveringTheDefaultStart() throws {
+        let now = date(hour: 21)
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: date(hour: 9)))
+        let first = PlannerItem(title: "Commute", day: tomorrow, scheduledStart: tomorrow.addingTimeInterval(-1800),
+                                durationMinutes: 60)
+        let second = PlannerItem(title: "Meeting", day: tomorrow, scheduledStart: tomorrow.addingTimeInterval(1800))
+        let opening = ScheduleValidator.nextOpening(on: tomorrow, durationMinutes: 30, among: [second, first],
+                                                    now: now, calendar: calendar)
+        XCTAssertEqual(opening, tomorrow.addingTimeInterval(3600))
+    }
+
+    func testNextOpeningStaysBetweenNowAndMidnight() {
+        let now = date(hour: 23, minute: 44)
+        let last = date(hour: 23, minute: 45)
+        XCTAssertNil(ScheduleValidator.nextOpening(on: now, durationMinutes: 30, among: [],
+                                                     now: now, calendar: calendar))
+        XCTAssertEqual(ScheduleValidator.nextOpening(on: now, durationMinutes: 15, among: [],
+                                                     now: now, calendar: calendar), last)
+        let busy = PlannerItem(title: "Read", day: now, scheduledStart: last, durationMinutes: 15)
+        XCTAssertNil(ScheduleValidator.nextOpening(on: now, durationMinutes: 15, among: [busy],
+                                                     now: now, calendar: calendar))
+    }
+
     func testLateNightDefaultStillFitsSelectedDay() throws {
         let now = date(hour: 23, minute: 59)
         let start = ScheduleValidator.defaultStart(on: now, durationMinutes: 30, now: now, calendar: calendar)

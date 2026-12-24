@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DayPlanView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     let day: PlannerDay
     let date: Date
@@ -10,6 +11,7 @@ struct DayPlanView: View {
     let store: PlannerStore
     let calendarImport: CalendarImportPresentation?
     let onCommand: ((Bool) -> Void)?
+    let onFeedback: (PlannerFeedback) -> Void
     let onPlan: () -> Void
     let reviewSession: AIPlanSession?
     let referenceDate: Date?
@@ -24,14 +26,17 @@ struct DayPlanView: View {
 
     @Query private var items: [PlannerItem]
     @State private var editorDestination: EditorDestination?
+    @State private var pendingDeletion: PlannerStore.DeletedItem?
     @State private var showsCreationPreview = false
     @State private var errorMessage = ""
     @State private var isShowingError = false
     @State private var showsCalendarConflicts = false
     @State private var calendarBlockToShow: UUID?
+    @State private var visibleSuggestion: CalendarSuggestion?
 
     init(day: PlannerDay, date: Date, now: Date, store: PlannerStore, calendarImport: CalendarImportPresentation? = nil,
          reviewSession: AIPlanSession? = nil, referenceDate: Date? = nil, onCommand: ((Bool) -> Void)? = nil,
+         onFeedback: @escaping (PlannerFeedback) -> Void,
          onPlan: @escaping () -> Void = {}) {
         self.day = day
         self.date = date
@@ -39,6 +44,7 @@ struct DayPlanView: View {
         self.store = store
         self.calendarImport = calendarImport
         self.onCommand = onCommand
+        self.onFeedback = onFeedback
         self.onPlan = onPlan
         self.reviewSession = reviewSession
         self.referenceDate = referenceDate
@@ -69,6 +75,8 @@ struct DayPlanView: View {
         }
         let isToday = displayedDay == .today
         let current = isToday ? ScheduleValidator.currentItem(at: now, among: scheduledItems) : nil
+        let showsNowCard = current != nil
+        let nowCardAnimation: Animation? = reduceMotion ? nil : .snappy
         let suggestions = blocks.filter { !$0.isRemoval }
         let removals = blocks.filter(\.isRemoval).sorted {
             ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture)
@@ -98,6 +106,8 @@ struct DayPlanView: View {
                                 now: now,
                                 onComplete: { toggleCompletion(current) },
                                 onOpen: { editorDestination = .edit(current) },
+                                scheduledItems: scheduledItems,
+                                onExtend: extendFromNow,
                                 isReadOnly: isReviewing
                             )
                         }
@@ -108,7 +118,7 @@ struct DayPlanView: View {
                             referenceDate: isToday ? now : nil,
                             pendingStart: showsCreationPreview ? editorDestination?.creationStart : nil,
                             onSelect: { editorDestination = .edit($0) },
-                            onToggleCompletion: { toggleCompletion($0, animation: nil) },
+                            onToggleCompletion: { toggleCompletion($0) },
                             onJumpToNow: {
                                 withAnimation(.snappy) {
                                     proxy.scrollTo(
@@ -132,10 +142,10 @@ struct DayPlanView: View {
                         .id("timeline")
                         .modifier(
                             TimelineScrollAnchor(
-                                showsNowCard: current != nil,
+                                showsNowCard: showsNowCard,
                                 viewportHeight: viewport.size.height,
                                 restore: { anchor in
-                                    withAnimation(nil) {
+                                    withAnimation(nowCardAnimation) {
                                         proxy.scrollTo("timeline", anchor: anchor)
                                     }
                                 }
@@ -146,12 +156,13 @@ struct DayPlanView: View {
                             title: displayedDay?.unscheduledTitle ?? "Unscheduled",
                             items: unscheduledItems,
                             onSelect: { editorDestination = .edit($0) },
-                            onToggleCompletion: { toggleCompletion($0) },
+                            onToggleCompletion: { toggleCompletion($0, animation: .snappy) },
                             suggestions: suggestions.filter { $0.start == nil },
                             isReadOnly: isReviewing,
                             onEditSuggestion: openSuggestion
                         )
                     }
+                    .animation(nowCardAnimation, value: showsNowCard)
                     .padding(.horizontal, 18)
                     .padding(.top, 16)
                     .padding(.bottom, isReviewing ? 20 : 80)
@@ -168,11 +179,14 @@ struct DayPlanView: View {
                 }
             }
         }
-        .sheet(item: $editorDestination, onDismiss: clearCreationPreview) { destination in
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { visibleSuggestion = nil }
+        }
+        .sheet(item: $editorDestination, onDismiss: finishEditorDismissal) { destination in
             Group {
                 switch destination {
                 case .edit(let item):
-                    ItemEditorSheet(item: item, store: store)
+                    ItemEditorSheet(item: item, store: store, onDelete: { pendingDeletion = $0 })
                 case .new(let day, let start):
                     ItemEditorSheet(day: day, scheduledStart: start, store: store,
                                     onWillDismiss: clearCreationPreview)
@@ -224,7 +238,34 @@ struct DayPlanView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var calendarSuggestion: CalendarSuggestion? {
+        guard day == .today, let calendarImport else { return nil }
+        guard calendarImport.canSuggest, !calendarImport.isImporting,
+              editorDestination == nil, !showsCalendarConflicts else { return visibleSuggestion }
+        return store.calendarSuggestion(for: calendarImport.events, among: items, on: date,
+                                        current: visibleSuggestion)
+    }
+
     private var dayActions: some View {
+        let suggestion = calendarSuggestion
+        return VStack(alignment: .leading, spacing: 5) {
+            if let suggestion, let calendarImport {
+                CalendarSuggestionView(suggestion: suggestion, isImporting: calendarImport.isImporting,
+                                       onImport: { calendarImport.onImport(suggestion.eventIDs) },
+                                       onIgnore: { visibleSuggestion = nil })
+                planButton
+            } else {
+                standardActions
+            }
+        }
+        .onChange(of: suggestion, initial: true) {
+            guard suggestion != visibleSuggestion else { return }
+            visibleSuggestion = suggestion
+            if let suggestion { store.recordCalendarSuggestion(suggestion) }
+        }
+    }
+
+    private var standardActions: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 calendarImportButton.fixedSize()
@@ -265,7 +306,7 @@ struct DayPlanView: View {
                 calendarImport.isImporting ? "Importing…" : "Import from Calendar",
                 systemImage: "calendar",
                 isBordered: hasEvents,
-                action: calendarImport.onImport
+                action: { calendarImport.onImport(nil) }
             )
             .accessibilityValue(hasEvents ? "Events available to import" : "")
             .accessibilityIdentifier("calendar-import")
@@ -345,7 +386,7 @@ struct DayPlanView: View {
         }
     }
 
-    private func toggleCompletion(_ item: PlannerItem, animation: Animation? = .snappy) {
+    private func toggleCompletion(_ item: PlannerItem, animation: Animation? = nil) {
         do {
             try withAnimation(animation) { try store.toggleCompletion(item) }
         } catch {
@@ -354,9 +395,26 @@ struct DayPlanView: View {
         }
     }
 
-    private func reschedule(_ item: PlannerItem, to start: Date) {
+    private func reschedule(_ move: TimelineMove) -> Bool {
         do {
-            try store.reschedule(item, to: start)
+            try store.reschedule(move)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            isShowingError = true
+            return false
+        }
+    }
+
+    private func extendFromNow(_ choice: Result<TimelineExtension, Error>) {
+        do {
+            let undo = try store.applyExtension(choice.get(), now: editingTime)
+            let message = undo.plan.shifts.isEmpty ? "Duration restored" : "Schedule restored"
+            let action = PlannerFeedback.Undo(successMessage: message) { [store, referenceDate] in
+                try store.undoExtension(undo, now: referenceDate ?? .now)
+            }
+            onFeedback(PlannerFeedback(day: undo.plan.day, message: "Extended to \(PlannerTimeFormat.time(undo.plan.end))",
+                                       systemImage: "clock", undo: action))
         } catch {
             errorMessage = error.localizedDescription
             isShowingError = true
@@ -381,6 +439,18 @@ struct DayPlanView: View {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) { showsCreationPreview = false }
+    }
+
+    private func finishEditorDismissal() {
+        clearCreationPreview()
+        guard let deleted = pendingDeletion else { return }
+        pendingDeletion = nil
+        let message = deleted.wasScheduled ? "Block deleted" : "Item deleted"
+        let restoration = deleted.wasScheduled ? "Block restored" : "Item restored"
+        let action = PlannerFeedback.Undo(successMessage: restoration) { [store, referenceDate] in
+            try store.restoreDeletedItem(deleted, now: referenceDate ?? .now)
+        }
+        onFeedback(PlannerFeedback(day: deleted.day, message: message, systemImage: "trash", undo: action))
     }
 
     private enum EditorDestination: Identifiable {

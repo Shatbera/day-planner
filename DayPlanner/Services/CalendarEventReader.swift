@@ -26,6 +26,7 @@ struct CalendarImportResult {
     var importedCount = 0
     var alreadyImportedCount = 0
     var conflicts: [Conflict] = []
+    var undo: PlannerStore.CalendarImportUndo?
 }
 
 enum CalendarImportError: LocalizedError {

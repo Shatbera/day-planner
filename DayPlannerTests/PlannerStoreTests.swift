@@ -100,6 +100,89 @@ final class PlannerStoreTests: XCTestCase {
         XCTAssertTrue(try verification.items(on: day).isEmpty)
     }
 
+    func testUndoDeletionRestoresIdentityAndExactCalendarDetails() throws {
+        let container = try PlannerPersistence.makeContainer(inMemory: true)
+        let store = PlannerStore(context: container.mainContext)
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: .now)
+        let start = try XCTUnwrap(calendar.date(bySettingHour: 9, minute: 7, second: 0, of: day))
+        let createdAt = day.addingTimeInterval(-900)
+        let completedAt = day.addingTimeInterval(-600)
+        let restoredAt = day.addingTimeInterval(-300)
+        let event = CalendarImportEvent(id: "calendar-occurrence",
+                                        slot: CalendarImportSlot(title: "Meeting", start: start,
+                                                                 end: start.addingTimeInterval(25 * 60)))
+        _ = try store.importCalendarEvents([event], on: day, now: createdAt)
+        let item = try XCTUnwrap(store.items(on: day).first)
+        let originalID = item.id
+        try store.toggleCompletion(item, now: completedAt)
+
+        let deleted = try store.delete(item)
+        XCTAssertTrue(try PlannerStore(context: ModelContext(container)).items(on: day).isEmpty)
+        try store.restoreDeletedItem(deleted, now: restoredAt)
+
+        let verification = PlannerStore(context: ModelContext(container))
+        let restored = try XCTUnwrap(verification.items(on: day).first)
+        XCTAssertEqual(restored.id, originalID)
+        XCTAssertEqual(restored.title, "Meeting")
+        XCTAssertEqual(restored.day, day)
+        XCTAssertEqual(restored.scheduledStart, start)
+        XCTAssertEqual(restored.durationMinutes, 25)
+        XCTAssertEqual(restored.calendarImportID, "calendar-occurrence")
+        XCTAssertTrue(restored.isCompleted)
+        XCTAssertEqual(restored.createdAt, createdAt)
+        XCTAssertEqual(restored.completedAt, completedAt)
+        XCTAssertEqual(restored.updatedAt, restoredAt)
+        XCTAssertThrowsError(try store.restoreDeletedItem(deleted))
+        XCTAssertEqual(try verification.items(on: day).map(\.id), [originalID])
+    }
+
+    func testUndoDeletionRejectsANewBlockInTheOriginalSlot() throws {
+        let container = try PlannerPersistence.makeContainer(inMemory: true)
+        let store = PlannerStore(context: container.mainContext)
+        let day = Calendar.current.startOfDay(for: .now)
+        let start = try XCTUnwrap(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: day))
+        var draft = PlannerItemDraft(day: day, scheduledStart: start)
+        draft.title = "Original"
+        let original = try store.add(from: draft, on: day)
+        let deleted = try store.delete(original)
+        draft.title = "New plan"
+        let replacement = try store.add(from: draft, on: day)
+
+        XCTAssertThrowsError(try store.restoreDeletedItem(deleted)) { error in
+            guard case PlannerError.restoreOverlap("New plan") = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+        let verification = PlannerStore(context: ModelContext(container))
+        XCTAssertEqual(try verification.items(on: day).map(\.id), [replacement.id])
+        XCTAssertFalse(container.mainContext.hasChanges)
+    }
+
+    func testUndoDeletionDoesNotDuplicateAReimportedCalendarEvent() throws {
+        let container = try PlannerPersistence.makeContainer(inMemory: true)
+        let store = PlannerStore(context: container.mainContext)
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: .now)
+        let start = try XCTUnwrap(calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day))
+        func event(at start: Date) -> CalendarImportEvent {
+            CalendarImportEvent(id: "calendar-occurrence",
+                                slot: CalendarImportSlot(title: "Meeting", start: start,
+                                                         end: start.addingTimeInterval(30 * 60)))
+        }
+        _ = try store.importCalendarEvents([event(at: start)], on: day)
+        let original = try XCTUnwrap(store.items(on: day).first)
+        let deleted = try store.delete(original)
+        let updatedStart = start.addingTimeInterval(3600)
+        _ = try store.importCalendarEvents([event(at: updatedStart)], on: day)
+
+        XCTAssertThrowsError(try store.restoreDeletedItem(deleted)) { error in
+            guard case PlannerError.itemAlreadyRestored = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        let verification = PlannerStore(context: ModelContext(container))
+        XCTAssertEqual(try verification.items(on: day).map(\.scheduledStart), [updatedStart])
+    }
+
     func testRejectedScheduledCaptureDoesNotLeaveAnUnscheduledCopy() throws {
         let container = try PlannerPersistence.makeContainer(inMemory: true)
         let store = PlannerStore(context: container.mainContext)

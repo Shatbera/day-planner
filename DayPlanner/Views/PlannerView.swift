@@ -18,9 +18,10 @@ struct PlannerView: View {
     @State private var showsApplyError = false
     @State private var calendarReader = CalendarEventReader()
     @State private var calendarEventsByDate: [Date: [CalendarImportEvent]] = [:]
-    @State private var calendarImportDay: Date?
+    @State private var calendarImportRequest: CalendarImportRequest?
     @State private var calendarImportConflicts: [Date: CalendarImportResult] = [:]
-    @State private var calendarImportNotice: CalendarImportNotice?
+    @State private var feedback: PlannerFeedback?
+    @State private var undoError: String?
     @State private var calendarImportError: (any Error)?
     @State private var showsCalendarImportError = false
     private let referenceDate: Date?
@@ -34,11 +35,14 @@ struct PlannerView: View {
         let store = PlannerStore(context: modelContext)
         let commandService = PlanCommandService.configured
         let isReviewing = reviewSession != nil
-        let calendarImportDay = self.calendarImportDay
-        let calendarImportDates = scenePhase == .active && calendarImportDay == nil
+        let calendarImportRequest = self.calendarImportRequest
+        let calendarImportDates = scenePhase == .active && calendarImportRequest == nil
             ? PlannerDay.allCases.map { $0.date(relativeTo: now) } : []
-        let calendarImportNotice = self.calendarImportNotice
+        let feedback = self.feedback
         let selectedDate = selectedDay.date(relativeTo: now)
+        let visibleFeedback = feedback.flatMap { notice in
+            !isReviewing && Calendar.current.isDate(notice.day, inSameDayAs: selectedDate) ? notice : nil
+        }
         let routineRefreshDay = scenePhase == .active ? Calendar.current.startOfDay(for: now) : nil
 
         NavigationStack {
@@ -50,7 +54,7 @@ struct PlannerView: View {
                                 reviewSession: reviewSession, referenceDate: referenceDate,
                                 onCommand: commandService == nil ? nil : { hasBlocks in
                                     commandDestination = PlanCommandDestination(day: date, hasBlocks: hasBlocks)
-                                }) {
+                                }, onFeedback: { self.feedback = $0 }) {
                         planningDay = NewItemDay(date: date)
                     }
                         .id(date)
@@ -71,14 +75,16 @@ struct PlannerView: View {
             }
             .overlay(alignment: .bottom) {
                 ZStack {
-                    if let calendarImportNotice, calendarImportNotice.day == selectedDate, !isReviewing {
-                        CalendarImportToast(notice: calendarImportNotice)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 72)
-                            .transition(.opacity)
+                    if let feedback = visibleFeedback {
+                        PlannerFeedbackBadge(feedback: feedback, onUndo: { undoFeedback(feedback) })
+                            .padding(.horizontal, 16)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 76)
+                            .id(feedback.id)
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: calendarImportNotice?.id)
+                .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy, value: visibleFeedback?.id)
             }
             .background(PlannerTheme.background.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -98,7 +104,7 @@ struct PlannerView: View {
         }
         .fontDesign(.rounded)
         .sheet(item: $newItemDay) { destination in
-            ItemEditorSheet(day: destination.date, store: store)
+            ItemEditorSheet(day: destination.date, store: store, referenceDate: referenceDate)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -146,26 +152,35 @@ struct PlannerView: View {
         } message: { error in
             Text(error.localizedDescription)
         }
-        .task(id: calendarImportDay) {
-            guard let day = calendarImportDay else { return }
-            await importCalendar(on: day, store: store)
+        .alert("Couldn’t Undo", isPresented: showsUndoError, presenting: undoError) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { error in
+            Text(error)
+        }
+        .task(id: calendarImportRequest) {
+            guard let calendarImportRequest else { return }
+            await importCalendar(calendarImportRequest, store: store)
+        }
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { calendarEventsByDate = [:] }
         }
         .task(id: calendarImportDates) {
             guard !calendarImportDates.isEmpty else { return }
             await watchCalendarEvents(on: calendarImportDates)
         }
-        .task(id: calendarImportNotice?.id) {
-            guard let calendarImportNotice else { return }
-            if calendarImportNotice.day == selectedDate, !isReviewing {
-                AccessibilityNotification.Announcement(calendarImportNotice.message).post()
+        .task(id: feedback?.id) {
+            guard let feedback else { return }
+            if Calendar.current.isDate(feedback.day, inSameDayAs: selectedDate), !isReviewing {
+                let message = feedback.undo == nil ? feedback.message : "\(feedback.message). Undo available."
+                AccessibilityNotification.Announcement(message).post()
             }
             do {
-                try await Task.sleep(for: .seconds(3))
+                try await Task.sleep(for: feedback.lifetime)
             } catch {
                 return
             }
-            if self.calendarImportNotice?.id == calendarImportNotice.id {
-                self.calendarImportNotice = nil
+            if self.feedback?.id == feedback.id {
+                self.feedback = nil
             }
         }
         .task(id: routineRefreshDay) {
@@ -190,11 +205,13 @@ struct PlannerView: View {
         CalendarImportPresentation(
             events: calendarEventsByDate[date] ?? [],
             conflictResult: calendarImportConflicts[date],
-            isImporting: calendarImportDay != nil,
-            onImport: {
-                guard calendarImportDay == nil else { return }
-                calendarImportNotice = nil
-                calendarImportDay = date
+            isImporting: calendarImportRequest != nil,
+            canSuggest: scenePhase == .active && selectedDay == .today && reviewSession == nil
+                && newItemDay == nil && planningDay == nil && commandDestination == nil,
+            onImport: { eventIDs in
+                guard calendarImportRequest == nil else { return }
+                if feedback?.undo == nil { feedback = nil }
+                calendarImportRequest = CalendarImportRequest(day: date, eventIDs: eventIDs)
             },
             onDismiss: { calendarImportConflicts.removeValue(forKey: date) }
         )
@@ -217,13 +234,14 @@ struct PlannerView: View {
         }
     }
 
-    private func importCalendar(on day: Date, store: PlannerStore) async {
-        defer { calendarImportDay = nil }
+    private func importCalendar(_ request: CalendarImportRequest, store: PlannerStore) async {
+        defer { calendarImportRequest = nil }
+        let day = request.day
         let calendar = Calendar.current
         do {
             let events = try await calendarReader.events(on: day, calendar: calendar)
             try Task.checkCancellation()
-            let result = try store.importCalendarEvents(events, on: day, calendar: calendar)
+            let result = try store.importCalendarEvents(request.selectedEvents(from: events), on: day, calendar: calendar)
             let visibleDates = PlannerDay.allCases.map { $0.date(relativeTo: now, calendar: calendar) }
             calendarImportConflicts = calendarImportConflicts.filter { visibleDates.contains($0.key) }
             if result.conflicts.isEmpty {
@@ -231,8 +249,15 @@ struct PlannerView: View {
             } else {
                 calendarImportConflicts[day] = result
             }
-            if result.conflicts.isEmpty || result.importedCount > 0 {
-                calendarImportNotice = CalendarImportNotice(day: day, result: result)
+            if let importUndo = result.undo {
+                let message = result.importedCount == 1 ? "Imported event removed" : "Imported events removed"
+                let undo = PlannerFeedback.Undo(successMessage: message) {
+                    try store.undoCalendarImport(importUndo, calendar: calendar)
+                    calendarImportConflicts.removeValue(forKey: day)
+                }
+                feedback = .calendarImport(day: day, result: result, undo: undo)
+            } else if result.conflicts.isEmpty && feedback?.undo == nil {
+                feedback = .calendarImport(day: day, result: result, undo: nil)
             }
         } catch is CancellationError {
             return
@@ -240,6 +265,28 @@ struct PlannerView: View {
             guard !Task.isCancelled else { return }
             calendarImportError = error
             showsCalendarImportError = true
+        }
+    }
+
+    private var showsUndoError: Binding<Bool> {
+        Binding(get: { undoError != nil }, set: { isShowing in
+            if !isShowing { undoError = nil }
+        })
+    }
+
+    private func undoFeedback(_ feedback: PlannerFeedback) {
+        guard self.feedback?.id == feedback.id, let undo = feedback.undo else { return }
+        do {
+            try undo.perform()
+            self.feedback = PlannerFeedback(day: feedback.day, message: undo.successMessage)
+        } catch {
+            switch error {
+            case PlannerError.staleExtension, PlannerError.staleCalendarImport:
+                self.feedback = nil
+            default:
+                break
+            }
+            undoError = error.localizedDescription
         }
     }
 

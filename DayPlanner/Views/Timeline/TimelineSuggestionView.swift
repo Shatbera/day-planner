@@ -4,6 +4,7 @@ struct TimelineSuggestionView: View {
     let block: AIPlanPreviewBlock
     var onSelect: (() -> Void)? = nil
     var displayedStart: Date? = nil
+    var dragStyle: TimelineDragStyle? = nil
 
     var body: some View {
         Group {
@@ -43,10 +44,15 @@ struct TimelineSuggestionView: View {
         .frame(maxWidth: .infinity, minHeight: isRow ? 64 : nil, maxHeight: .infinity, alignment: .leading)
         .background(PlannerTheme.surface, in: RoundedRectangle(cornerRadius: 13))
         .overlay {
-            RoundedRectangle(cornerRadius: 13)
-                .strokeBorder(block.isRemoval ? PlannerTheme.secondaryText : PlannerTheme.accent,
-                              style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                .allowsHitTesting(false)
+            let outline = RoundedRectangle(cornerRadius: 13)
+            if let dragStyle {
+                outline.strokeBorder(dragStyle.borderColor, lineWidth: 2)
+                    .allowsHitTesting(false)
+            } else {
+                outline.strokeBorder(block.isRemoval ? PlannerTheme.secondaryText : PlannerTheme.accent,
+                                     style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .allowsHitTesting(false)
+            }
         }
     }
 

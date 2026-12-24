@@ -4,6 +4,79 @@ import XCTest
 
 @MainActor
 final class CalendarImportTests: XCTestCase {
+    func testSuggestionSurvivesRefreshButOnlyOffersNewEventsAfterReopening() throws {
+        let suite = "CalendarSuggestion.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let container = try PlannerPersistence.makeContainer(inMemory: true)
+        let store = PlannerStore(context: container.mainContext)
+        let day = Calendar.current.startOfDay(for: .now)
+        let morning = [
+            event("Call", from: (9, 0), to: (9, 30), on: day),
+            event("Team", from: (10, 0), to: (11, 0), on: day),
+            event("Lunch", from: (12, 0), to: (13, 0), on: day)
+        ]
+        let first = try XCTUnwrap(store.calendarSuggestion(for: morning, among: [], on: day,
+                                                           current: nil, defaults: defaults))
+        XCTAssertEqual(first.eventIDs, ["Call", "Team", "Lunch"])
+        XCTAssertFalse(first.isUpdate)
+        store.recordCalendarSuggestion(first, defaults: defaults)
+        XCTAssertEqual(store.calendarSuggestion(for: morning.reversed(), among: [], on: day,
+                                                current: first, defaults: defaults), first)
+        XCTAssertTrue(try store.items(on: day).isEmpty)
+
+        let reopened = PlannerStore(context: ModelContext(container))
+        let history = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertNil(reopened.calendarSuggestion(for: morning, among: [], on: day, current: nil, defaults: history))
+        let newEvent = event("Review", from: (14, 0), to: (15, 0), on: day)
+        let updated = morning + [newEvent, newEvent]
+        let next = try XCTUnwrap(reopened.calendarSuggestion(for: updated, among: [], on: day,
+                                                              current: nil, defaults: history))
+        XCTAssertTrue(next.isUpdate)
+        XCTAssertEqual(next.eventIDs, ["Review"])
+        reopened.recordCalendarSuggestion(next, defaults: history)
+        let request = CalendarImportRequest(day: day, eventIDs: next.eventIDs)
+        let lateArrival = event("Dinner", from: (19, 0), to: (20, 0), on: day)
+        let events = updated + [lateArrival]
+        let result = try reopened.importCalendarEvents(request.selectedEvents(from: events), on: request.day)
+        XCTAssertEqual(result.importedCount, 1)
+        XCTAssertEqual(try reopened.items(on: day).map(\.title), ["Review"])
+
+        let manual = CalendarImportRequest(day: day)
+        let all = try reopened.importCalendarEvents(manual.selectedEvents(from: events), on: manual.day)
+        XCTAssertEqual(all.importedCount, 4)
+        XCTAssertEqual(all.alreadyImportedCount, 1)
+    }
+
+    func testSuggestionSkipsExistingCopiesAndBusyTimesAndResetsOnANewDay() throws {
+        let suite = "CalendarSuggestion.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let container = try PlannerPersistence.makeContainer(inMemory: true)
+        let store = PlannerStore(context: container.mainContext)
+        let day = Calendar.current.startOfDay(for: .now)
+        let saved = event("Meeting", from: (9, 0), to: (10, 0), on: day)
+        let blocked = event("Conflict", from: (9, 30), to: (10, 0), on: day)
+        _ = try store.importCalendarEvents([saved], on: day)
+        let items = try store.items(on: day)
+        XCTAssertNil(store.calendarSuggestion(for: [saved, blocked], among: items, on: day,
+                                              current: nil, defaults: defaults))
+        let walk = event("Walk", from: (11, 0), to: (11, 30), on: day)
+        let first = try XCTUnwrap(store.calendarSuggestion(for: [saved, walk], among: items, on: day,
+                                                           current: nil, defaults: defaults))
+        XCTAssertEqual(first.eventIDs, ["Walk"])
+        store.recordCalendarSuggestion(first, defaults: defaults)
+        XCTAssertNil(store.calendarSuggestion(for: [], among: items, on: day, current: first, defaults: defaults))
+        let moved = event("Walk", from: (12, 0), to: (12, 30), on: day)
+        XCTAssertNil(store.calendarSuggestion(for: [moved], among: items, on: day, current: nil, defaults: defaults))
+        let tomorrow = PlannerDay.tomorrow.date(relativeTo: day)
+        let repeated = event("Walk", from: (11, 0), to: (11, 30), on: tomorrow)
+        let nextDay = try XCTUnwrap(store.calendarSuggestion(for: [repeated], among: [], on: tomorrow,
+                                                             current: nil, defaults: defaults))
+        XCTAssertFalse(nextDay.isUpdate)
+        XCTAssertEqual(nextDay.eventIDs, ["Walk"])
+    }
+
     func testImportKeepsExactTimesAndReportsSavedAndIncomingConflicts() throws {
         let container = try PlannerPersistence.makeContainer(inMemory: true)
         let store = PlannerStore(context: container.mainContext)
@@ -34,6 +107,59 @@ final class CalendarImportTests: XCTestCase {
         XCTAssertEqual(call.scheduledEnd, time(12, 50, on: day))
         XCTAssertEqual(call.durationMinutes, 25)
         XCTAssertEqual(call.createdAt, call.updatedAt)
+    }
+
+    func testUndoImportRemovesOnlyTheLatestBatchAndAllowsReimport() throws {
+        let container = try PlannerPersistence.makeContainer(inMemory: true)
+        let store = PlannerStore(context: container.mainContext)
+        let today = Calendar.current.startOfDay(for: .now)
+        let day = PlannerDay.tomorrow.date(relativeTo: today)
+        let earlier = event("Earlier import", from: (9, 0), to: (9, 25), on: day)
+        let first = event("First", from: (10, 0), to: (10, 25), on: day)
+        let second = event("Second", from: (11, 0), to: (11, 25), on: day)
+        let skipped = event("Skipped", from: (10, 5), to: (10, 30), on: day)
+        let todayItem = try store.add(title: "Today item", on: today)
+        _ = try store.importCalendarEvents([earlier], on: day)
+        let earlierCopy = try XCTUnwrap(store.items(on: day).first)
+
+        let result = try store.importCalendarEvents([earlier, first, second, skipped], on: day)
+        XCTAssertEqual(result.importedCount, 2)
+        XCTAssertEqual(result.alreadyImportedCount, 1)
+        XCTAssertEqual(result.conflicts.map(\.id), [skipped.id])
+        XCTAssertNil(try store.importCalendarEvents([first], on: day).undo)
+        let laterItem = try store.add(title: "Later item", on: day)
+
+        try store.undoCalendarImport(XCTUnwrap(result.undo))
+
+        let freshStore = PlannerStore(context: ModelContext(container))
+        XCTAssertEqual(Set(try freshStore.items(on: day).map(\.id)), [earlierCopy.id, laterItem.id])
+        XCTAssertEqual(try freshStore.items(on: today).map(\.id), [todayItem.id])
+        XCTAssertEqual(try freshStore.importCalendarEvents([first, second], on: day).importedCount, 2)
+    }
+
+    func testUndoImportKeepsTheBatchWhenACopyWasEdited() throws {
+        let container = try PlannerPersistence.makeContainer(inMemory: true)
+        let store = PlannerStore(context: container.mainContext)
+        let day = Calendar.current.startOfDay(for: .now)
+        let importedAt = Date.now
+        let events = [
+            event("First", from: (9, 0), to: (9, 25), on: day),
+            event("Second", from: (10, 0), to: (10, 25), on: day)
+        ]
+        let result = try store.importCalendarEvents(events, on: day, now: importedAt)
+        let copies = try store.items(on: day)
+        let editedCopy = try XCTUnwrap(copies.first { $0.title == "Second" })
+        var draft = PlannerItemDraft(item: editedCopy)
+        draft.title = "Edited copy"
+        try store.update(editedCopy, from: draft, now: importedAt)
+
+        XCTAssertThrowsError(try store.undoCalendarImport(XCTUnwrap(result.undo))) { error in
+            guard case PlannerError.staleCalendarImport = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        let freshStore = PlannerStore(context: ModelContext(container))
+        let saved = try freshStore.items(on: day)
+        XCTAssertEqual(Set(saved.map(\.id)), Set(copies.map(\.id)))
+        XCTAssertEqual(Set(saved.map(\.title)), ["First", "Edited copy"])
     }
 
     func testEditsStayIndependentAndReimportSkipsExistingCopy() throws {

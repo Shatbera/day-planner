@@ -10,6 +10,22 @@ private let adjustmentQuestion = "What time for Python?"
 
 @MainActor
 final class AIPlanningFlowTests: XCTestCase {
+    func testAIControlsAreHiddenByDefaultWithBackendConfigured() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launchEnvironment["DAY_PLANNER_API_URL"] = "http://localhost:8787/v1/plan"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["add-item"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["plan-command"].exists)
+        XCTAssertFalse(app.buttons["plan-day"].exists)
+        app.swipeLeft()
+        XCTAssertEqual(app.staticTexts["day-title"].label, "Tomorrow")
+        XCTAssertFalse(app.buttons["plan-command"].exists)
+        XCTAssertFalse(app.buttons["plan-day"].exists)
+    }
+
     func testTimelineCommandChangesLabelAndReturnsWithoutAConversation() throws {
         continueAfterFailure = false
         let ready = expectation(description: "Local fixture ready")
@@ -20,6 +36,7 @@ final class AIPlanningFlowTests: XCTestCase {
         let now = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now)!
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"]
+        app.launchEnvironment["DAY_PLANNER_ENABLE_PLAN_COMMAND"] = "1"
         app.launchEnvironment["DAY_PLANNER_API_URL"] = "http://localhost:\(port)/v1/plan"
         app.launchEnvironment["DAY_PLANNER_TEST_DATE"] = String(now.timeIntervalSince1970)
         app.launch()

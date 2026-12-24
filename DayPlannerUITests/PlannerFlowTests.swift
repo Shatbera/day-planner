@@ -35,6 +35,48 @@ final class PlannerFlowTests: XCTestCase {
         try exercisePlanner(appearance: "Light")
     }
 
+    func testAddingTwoScheduledBlocksUsesTheFirstOpeningEachTime() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        let now = try XCTUnwrap(Calendar.current.date(bySettingHour: 14, minute: 4, second: 0, of: .now))
+        app.launchEnvironment["DAY_PLANNER_TEST_DATE"] = String(now.timeIntervalSince1970)
+        app.launch()
+
+        for (name, time) in [("First", "2:15 PM to 2:45 PM"), ("Second", "2:45 PM to 3:15 PM")] {
+            let add = app.buttons["add-item"]
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            add.tap()
+            let title = app.textFields["item-title"]
+            XCTAssertTrue(title.waitForExistence(timeout: 3))
+            title.typeText(name)
+            app.switches["item-scheduled"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            app.buttons["Add"].tap()
+            XCTAssertTrue(app.buttons["\(name), \(time)"].waitForExistence(timeout: 3))
+        }
+    }
+
+    func testShorteningANewBlockFindsTheLastOpeningBeforeMidnight() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        let now = try XCTUnwrap(Calendar.current.date(bySettingHour: 23, minute: 44, second: 0, of: .now))
+        app.launchEnvironment["DAY_PLANNER_TEST_DATE"] = String(now.timeIntervalSince1970)
+        app.launch()
+        XCTAssertTrue(app.buttons["add-item"].waitForExistence(timeout: 5))
+        app.buttons["add-item"].tap()
+        let title = app.textFields["item-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        title.typeText("Read")
+        app.switches["item-scheduled"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["item-duration"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Add"].isEnabled)
+        app.buttons["item-duration"].tap()
+        app.buttons["15 min"].tap()
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.buttons["Read, 11:45 PM to 12:00 AM"].waitForExistence(timeout: 3))
+    }
+
     func testCompletingTimelineBlockPreservesReadingPosition() throws {
         for appearance in ["Light", "Dark"] {
             try exerciseTimelineCompletion(appearance: appearance)
@@ -179,7 +221,11 @@ final class PlannerFlowTests: XCTestCase {
             .withOffset(CGVector(dx: 140, dy: 0)).press(forDuration: 0.7)
         XCTAssertTrue(title.waitForExistence(timeout: 3))
         title.typeText("Fixed block\n")
-        let fixed = app.buttons["Fixed block, 9:00 AM to 9:30 AM"]
+        // A completed neighbor stays fixed even when the moving block's trailing edge overlaps it.
+        let complete = app.buttons["Complete Fixed block"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 3))
+        complete.tap()
+        let fixed = app.buttons["Fixed block, 9:00 AM to 9:30 AM, completed"]
         XCTAssertTrue(fixed.waitForExistence(timeout: 3))
 
         let original = app.buttons["Movable block, 8:15 AM to 8:45 AM"]
@@ -210,6 +256,84 @@ final class PlannerFlowTests: XCTestCase {
         app.swipeRight()
         XCTAssertEqual(app.staticTexts["day-title"].label, "Today")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Movable block,'")).firstMatch.exists)
+    }
+
+    func testDraggingBeforeAndAfterAnotherBlockKeepsTheirDurations() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+        XCTAssertTrue(app.buttons["add-item"].waitForExistence(timeout: 5))
+        app.swipeLeft()
+        let title = app.textFields["item-title"]
+        app.staticTexts["8 AM"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 140, dy: 0)).press(forDuration: 0.7)
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        title.typeText("Work")
+        app.buttons["item-duration"].tap()
+        app.buttons["1 hr"].tap()
+        app.buttons["Add"].tap()
+        let work = app.buttons["Work, 8:00 AM to 9:00 AM"]
+        XCTAssertTrue(work.waitForExistence(timeout: 3))
+        app.staticTexts["9 AM"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 140, dy: 4)).press(forDuration: 0.7)
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        title.typeText("Gym\n")
+        let gym = app.buttons["Gym, 9:00 AM to 9:30 AM"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 3))
+
+        let middle = CGVector(dx: 0.65, dy: 0.5)
+        gym.coordinate(withNormalizedOffset: middle).press(
+            forDuration: 0.6, thenDragTo: work.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.2))
+        )
+        let earlierGym = app.buttons["Gym, 8:00 AM to 8:30 AM"]
+        let laterWork = app.buttons["Work, 8:30 AM to 9:30 AM"]
+        XCTAssertTrue(earlierGym.waitForExistence(timeout: 3))
+        XCTAssertTrue(laterWork.exists)
+
+        earlierGym.coordinate(withNormalizedOffset: middle).press(
+            forDuration: 0.6, thenDragTo: laterWork.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.8))
+        )
+        XCTAssertTrue(work.waitForExistence(timeout: 3))
+        XCTAssertTrue(gym.exists)
+        // Clear the top of Work with the finger while the bottom of Gym still overlaps it.
+        let hourHeight = app.staticTexts["9 AM"].frame.midY - app.staticTexts["8 AM"].frame.midY
+        let topPickup = gym.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.2))
+        topPickup.press(forDuration: 0.6, thenDragTo: topPickup.withOffset(CGVector(dx: 0, dy: -hourHeight * 1.25)))
+        XCTAssertTrue(app.buttons["Gym, 7:45 AM to 8:15 AM"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Work, 8:15 AM to 9:15 AM"].exists)
+        XCTAssertEqual(app.staticTexts["day-summary"].label, "2 planned")
+        XCTAssertEqual(app.alerts.count, 0)
+    }
+
+    func testEditSheetOmitsExtendWhileNowCardRetainsIt() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        let referenceDate = Calendar.current.date(bySettingHour: 9, minute: 30, second: 0, of: .now)!
+        app.launchEnvironment["DAY_PLANNER_TEST_DATE"] = String(referenceDate.timeIntervalSince1970)
+        app.launch()
+
+        XCTAssertTrue(app.buttons["add-item"].waitForExistence(timeout: 5))
+        app.buttons["add-item"].tap()
+        let title = app.textFields["item-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        title.typeText("Current block")
+        app.switches["item-scheduled"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["item-duration"].waitForExistence(timeout: 3))
+        app.buttons["Add"].tap()
+
+        XCTAssertTrue(app.staticTexts["NOW"].waitForExistence(timeout: 3))
+        let extendBy15 = app.buttons["now-extend-15"]
+        XCTAssertTrue(extendBy15.waitForExistence(timeout: 3))
+        app.buttons["now-edit"].tap()
+        XCTAssertTrue(app.navigationBars["Edit Item"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["block-extend"].exists)
+
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(extendBy15.waitForExistence(timeout: 3))
+        extendBy15.tap()
+        XCTAssertEqual(app.staticTexts["now-remaining"].label, "45 min left")
     }
 
     private func exerciseTimelineCompletion(appearance: String) throws {
@@ -333,7 +457,7 @@ final class PlannerFlowTests: XCTestCase {
         scrollToTop(in: app)
         XCTAssertEqual(app.staticTexts["timeline-count"].label, "1 item")
         XCTAssertFalse(app.staticTexts["later-count"].exists)
-        XCTAssertFalse(app.buttons["Complete Tomorrow only"].exists)
+        XCTAssertTrue(app.buttons["Complete Tomorrow only"].exists)
         XCTAssertTrue(app.staticTexts["9 AM"].exists)
         XCTAssertTrue(app.staticTexts["12 PM"].exists)
         capture(app, name: "Planned-\(appearance)")
